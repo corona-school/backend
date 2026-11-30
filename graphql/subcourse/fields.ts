@@ -1,6 +1,6 @@
 import { course_coursestate_enum as CourseState, Prisma, subcourse, pupil_schooltype_enum } from '@prisma/client';
 import { canCancel, canDeleteSubcourse, canEditSubcourse, canPublish } from '../../common/courses/states';
-import { Arg, Authorized, Ctx, Field, FieldResolver, Int, ObjectType, Query, Resolver, Root } from 'type-graphql';
+import { Arg, Args, ArgsType, Authorized, Ctx, Field, FieldResolver, Int, ObjectType, Query, Resolver, Root } from 'type-graphql';
 import { canJoinSubcourse, couldJoinSubcourse, isParticipant, isMentor as isSubcourseMentor } from '../../common/courses/participants';
 import { prisma } from '../../common/prisma';
 import { getSessionPupil, getSessionStudent, isElevated, isSessionPupil, isSessionStudent } from '../authentication';
@@ -8,7 +8,16 @@ import { Role } from '../authorizations';
 import { PublicCache } from '../cache';
 import { LimitedQuery, LimitEstimated } from '../complexity';
 import { GraphQLContext } from '../context';
-import { Course, course_coursestate_enum, Lecture, Pupil, Subcourse, subcourse_promotion_type_enum as SubcoursePromotionType } from '../generated';
+import {
+    Course,
+    course_category_enum,
+    course_coursestate_enum,
+    course_subject_enum,
+    Lecture,
+    Pupil,
+    Subcourse,
+    subcourse_promotion_type_enum as SubcoursePromotionType,
+} from '../generated';
 import { Decision } from '../types/reason';
 import { Instructor } from '../types/instructor';
 import { canContactInstructors, canContactParticipants } from '../../common/courses/contact';
@@ -74,6 +83,123 @@ export function IS_PUBLIC_SUBCOURSE(): Prisma.subcourseWhereInput {
         },
         lecture: { some: { start: { gt: new Date() }, isCanceled: false } },
     };
+}
+
+@ArgsType()
+class SubcourseFilters {
+    @Field((_type) => String, { nullable: true })
+    search?: string;
+
+    @Field((_type) => [course_category_enum], { nullable: true })
+    categories?: course_category_enum[];
+
+    @Field((_type) => [course_subject_enum], { nullable: true })
+    subjects?: course_subject_enum[];
+
+    @Field((_type) => Int, { nullable: true })
+    grade?: number;
+
+    @Field((_type) => Boolean, { nullable: true })
+    onlyKnown?: boolean;
+}
+
+@ObjectType()
+class SubjectCount {
+    @Field((_type) => course_subject_enum)
+    subject: course_subject_enum;
+    @Field((_type) => Int)
+    count: number;
+}
+
+type SubcourseListEntry = { id: number; subject: string | null };
+
+@ObjectType()
+class SubcourseList {
+    // All subcourses matching the filters except `subjects` (needed for subjectCounts), newest first
+    entries: SubcourseListEntry[];
+    subjects?: course_subject_enum[];
+}
+
+async function subcourseFiltersForUser(context: GraphQLContext, filters: SubcourseFilters) {
+    const { search, categories, grade, onlyKnown } = filters;
+    const where: Prisma.subcourseWhereInput[] = [IS_PUBLIC_SUBCOURSE()];
+
+    if (search) {
+        where.push(await subcourseSearch(search));
+    }
+
+    if (categories?.length) {
+        where.push({ course: { category: { in: categories } } });
+    }
+
+    if (grade) {
+        where.push({ minGrade: { lte: grade }, maxGrade: { gte: grade } });
+    }
+
+    if (onlyKnown) {
+        if (isSessionPupil(context)) {
+            where.push({
+                OR: [
+                    { subcourse_participants_pupil: { some: { pupilId: context.user.pupilId } } },
+                    { waiting_list_enrollment: { some: { pupilId: context.user.pupilId } } },
+                ],
+            });
+        } else if (isSessionStudent(context)) {
+            where.push({
+                OR: [
+                    { subcourse_instructors_student: { some: { studentId: context.user.studentId } } },
+                    { subcourse_mentors_student: { some: { studentId: context.user.studentId } } },
+                ],
+            });
+        } else {
+            // Other users (e.g. screeners) are never involved in subcourses
+            where.push({ id: { in: [] } });
+        }
+    }
+
+    return { AND: where };
+}
+
+function filterBySubjects(entries: SubcourseListEntry[], subjects?: course_subject_enum[]) {
+    if (!subjects?.length) {
+        return entries;
+    }
+
+    return entries.filter((it) => it.subject && (subjects as string[]).includes(it.subject));
+}
+
+@Resolver((of) => SubcourseList)
+export class SubcourseListResolver {
+    @FieldResolver((returns) => Int)
+    @Authorized(Role.USER, Role.ADMIN, Role.SCREENER)
+    total(@Root() list: SubcourseList) {
+        return filterBySubjects(list.entries, list.subjects).length;
+    }
+
+    @FieldResolver((returns) => [SubjectCount])
+    @Authorized(Role.USER, Role.ADMIN, Role.SCREENER)
+    subjectCounts(@Root() list: SubcourseList): SubjectCount[] {
+        const counts = new Map<string, number>();
+        for (const { subject } of list.entries) {
+            if (subject) {
+                counts.set(subject, (counts.get(subject) ?? 0) + 1);
+            }
+        }
+
+        return [...counts.entries()].map(([subject, count]) => ({ subject: subject as course_subject_enum, count }));
+    }
+
+    @FieldResolver((returns) => [Subcourse])
+    @Authorized(Role.USER, Role.ADMIN, Role.SCREENER)
+    @LimitedQuery()
+    async subcourses(@Root() list: SubcourseList, @Arg('take', (_type) => Int) take: number, @Arg('skip', (_type) => Int, { nullable: true }) skip = 0) {
+        const ids = filterBySubjects(list.entries, list.subjects)
+            .slice(skip, skip + take)
+            .map((it) => it.id);
+
+        const subcourses = await prisma.subcourse.findMany({ where: { id: { in: ids } } });
+        return ids.map((id) => subcourses.find((it) => it.id === id)).filter(Boolean);
+    }
 }
 
 @Resolver((of) => Subcourse)
@@ -149,6 +275,29 @@ export class ExtendedFieldsSubcourseResolver {
         }
 
         return courses;
+    }
+
+    @Query((returns) => SubcourseList)
+    @Authorized(Role.USER, Role.ADMIN, Role.SCREENER)
+    async subcoursesForUser(@Ctx() context: GraphQLContext, @Args() filters: SubcourseFilters): Promise<SubcourseList> {
+        const subcourses = await prisma.subcourse.findMany({
+            where: await subcourseFiltersForUser(context, filters),
+            select: {
+                id: true,
+                course: {
+                    select: { subject: true },
+                },
+            },
+            orderBy: { updatedAt: 'desc' },
+        });
+
+        return {
+            entries: subcourses.map((subcourse) => ({
+                id: subcourse.id,
+                subject: subcourse.course?.subject ?? null,
+            })),
+            subjects: filters.subjects,
+        };
     }
 
     @Query((returns) => [Subcourse])
