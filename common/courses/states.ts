@@ -296,7 +296,8 @@ export async function cancelSubcourse(user: User, subcourse: Subcourse) {
 
     await prisma.subcourse.update({ data: { cancelled: true }, where: { id: subcourse.id } });
     const course = await getCourse(subcourse.courseId);
-    const courseAppointments = await prisma.lecture.findMany({ where: { subcourseId: subcourse.id } });
+    // Past appointments already took place, so they are kept (e.g. for statistics, appointment history and feedback)
+    const courseAppointments = await prisma.lecture.findMany({ where: { subcourseId: subcourse.id, start: { gte: new Date() } } });
     for (const appointment of courseAppointments) {
         try {
             await cancelAppointment(user, appointment, /* silent */ true, /* force */ true);
