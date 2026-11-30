@@ -15,28 +15,18 @@ import { NotAllowedError } from '../util/error';
 
 const logger = getLogger('Course Notification');
 
-export async function sendSubcourseCancelNotifications(course: Prisma.course, subcourse: Prisma.subcourse) {
-    const lectures = await prisma.lecture.findMany({ where: { subcourseId: subcourse.id } });
-    if (lectures.length == 0) {
-        logger.info('No lectures found: no cancellation mails sent for subcourse ' + subcourse.id + ' of course ' + course.name);
-        return;
-    }
-
-    // Find first lecture, subcourse lectures are eagerly loaded
-    let firstLecture = lectures[0].start;
-    for (let i = 1; i < lectures.length; i++) {
-        if (lectures[i].start < firstLecture) {
-            firstLecture = lectures[i].start;
-        }
-    }
-
+export async function sendSubcourseCancelNotifications(
+    course: Prisma.course,
+    subcourse: Prisma.subcourse,
+    context: Awaited<ReturnType<typeof getNotificationContextForSubcourse>>
+) {
     const participants = await prisma.subcourse_participants_pupil.findMany({ where: { subcourseId: subcourse.id }, select: { pupil: true } });
     // Send mail or this lecture to each participant
     logger.info('Sending cancellation mails for subcourse ' + subcourse.id + ' of course ' + course.name + ' to ' + participants.length + ' participants');
     for (const participant of participants) {
         await Notification.actionTaken(userForPupil(participant.pupil), 'participant_course_cancelled', {
             uniqueId: `${subcourse.id}`,
-            ...(await getNotificationContextForSubcourse(course, subcourse)),
+            ...context,
         });
     }
 }
