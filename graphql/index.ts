@@ -22,7 +22,7 @@ import { ApolloServer } from 'apollo-server-express';
 import { GraphQLLogger } from './logging';
 import { PluginDefinition } from 'apollo-server-core';
 import { ExtendFieldsPupilResolver } from './pupil/fields';
-import { ExtendedFieldsSubcourseResolver } from './subcourse/fields';
+import { ExtendedFieldsSubcourseResolver, SubcourseListResolver } from './subcourse/fields';
 import { ExtendedFieldsCourseResolver } from './course/fields';
 import { ExtendedFieldsMatchResolver } from './match/fields';
 import { MutateNotificationResolver } from './notification/mutations';
@@ -107,6 +107,7 @@ const schema = buildSchemaSync({
 
         FindManySubcourseResolver,
         ExtendedFieldsSubcourseResolver,
+        SubcourseListResolver,
         MutateSubcourseResolver,
 
         ExtendedFieldsLectureResolver,

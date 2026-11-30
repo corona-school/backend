@@ -162,7 +162,7 @@ export function canJoinSubcourses(pupil: Pupil): Decision<CourseDecision> {
         return { allowed: false, reason: 'not-participant' };
     }
 
-    return { allowed: true };
+    return { allowed: true, limit: PUPIL_MAX_SUBCOURSES };
 }
 
 export async function canJoinSubcourse(subcourse: Subcourse, pupil: Pupil): Promise<Decision<CourseDecision>> {
