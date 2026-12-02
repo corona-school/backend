@@ -10,12 +10,35 @@ const logger = getLogger('ZoomLicense');
 
 // Students keep their Zoom license for this long after their last appointment
 export const ZOOM_LICENSE_GRACE_PERIOD_DAYS = 30;
+// Students who have not logged in for this long lose their license, even if they have an aktiv match
+export const ZOOM_LICENSE_INACTIVITY_MONTHS = 3;
 
 const isCleanupDryRun = () => process.env.ZOOM_LICENSE_CLEANUP_DRY_RUN !== 'false';
 
+function isInactive(student: Pick<Student, 'lastLogin'>) {
+    if (!student.lastLogin) {
+        return false;
+    }
+
+    return student.lastLogin < moment().subtract(ZOOM_LICENSE_INACTIVITY_MONTHS, 'months').toDate();
+}
+
+async function hasUpcomingOrganizedAppointments(student: Pick<Student, 'id'>) {
+    const upcomingAppointments = await prisma.lecture.count({
+        where: { organizerIds: { has: userForStudent(student as Student).userID }, isCanceled: false, start: { gte: new Date() } },
+    });
+
+    return upcomingAppointments > 0;
+}
+
 // A student still needs their license while they have an active match,
-// or are organizers of an appointment that is upcoming or within the grace period
-export async function canRemoveZoomLicense(student: Pick<Student, 'id'>) {
+// or are organizers of an appointment that is upcoming or within the grace period.
+// Inactive students only keep it if they have a future appointment as organizers
+export async function canRemoveZoomLicense(student: Pick<Student, 'id' | 'lastLogin'>) {
+    if (isInactive(student)) {
+        return !(await hasUpcomingOrganizedAppointments(student));
+    }
+
     const cutoff = moment().subtract(ZOOM_LICENSE_GRACE_PERIOD_DAYS, 'days').toDate();
 
     const openMatches = await prisma.match.count({
@@ -51,7 +74,7 @@ export async function freeUnusedZoomLicenses() {
     const dryRun = isCleanupDryRun();
     const licensedStudents = await prisma.student.findMany({
         where: { zoomUserId: { not: null } },
-        select: { id: true, zoomUserId: true },
+        select: { id: true, zoomUserId: true, lastLogin: true },
     });
 
     let freed = 0;
@@ -74,9 +97,5 @@ export async function freeUnusedZoomLicenses() {
         }
     }
 
-    logger.info(
-        `${dryRun ? '[DRY RUN] Would have freed' : 'Freed'} ${freed} of ${
-            licensedStudents.length
-        } Zoom licenses (${failed} failed, grace period ${ZOOM_LICENSE_GRACE_PERIOD_DAYS} days)`
-    );
+    logger.info(`${dryRun ? '[DRY RUN] Would have freed' : 'Freed'} ${freed} of ${licensedStudents.length} Zoom licenses (${failed} failed)`);
 }
