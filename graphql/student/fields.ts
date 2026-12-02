@@ -10,7 +10,7 @@ import {
     Course,
     StudentWhereInput,
     Internship,
-    Instant_certificate_extra_hours as InstantCertificateExtraHours,
+    Instant_certificate_manual_entry as InstantCertificateManualEntry,
 } from '../generated';
 import { Arg, Authorized, Ctx, Field, FieldResolver, Int, ObjectType, Query, Resolver, Root } from 'type-graphql';
 import { prisma } from '../../common/prisma';
@@ -329,10 +329,12 @@ export class ExtendFieldsStudentResolver {
         return await prisma.admin_user_flag.findMany({ where: { userId: userForStudent(student).userID } });
     }
 
-    @FieldResolver((returns) => [InstantCertificateExtraHours], { description: 'Hours added manually by admins to the instant certificates' })
+    @FieldResolver((returns) => [InstantCertificateManualEntry], {
+        description: 'Entries for activity outside of the platform, added by admins to the instant certificates',
+    })
     @Authorized(Role.ADMIN)
-    async instantCertificateExtraHours(@Root() student: Required<Student>) {
-        return await prisma.instant_certificate_extra_hours.findMany({ where: { studentId: student.id }, orderBy: { createdAt: 'desc' } });
+    async instantCertificateManualEntries(@Root() student: Required<Student>) {
+        return await prisma.instant_certificate_manual_entry.findMany({ where: { studentId: student.id }, orderBy: { createdAt: 'desc' } });
     }
 
     @FieldResolver((returns) => Internship, { nullable: true })

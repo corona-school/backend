@@ -504,26 +504,29 @@ model instant_certificate {
   totalMatchAppointmentsDuration Int      @default(0) // in minutes
   trainingDuration               Int      @default(0) // in minutes
   isInternship                   Boolean  @default(false)
-  // Hours added manually by admins (see instant_certificate_extra_hours), already included in the totals above
-  extraMatchDuration             Int      @default(0) // in minutes
-  extraHomeworkHelpDuration      Int      @default(0) // in minutes
+  // Sums of the manual entries (see instant_certificate_manual_entry), already included in the totals above
+  manualMatchDuration            Int      @default(0) // in minutes
+  manualHomeworkHelpDuration     Int      @default(0) // in minutes
+  manualMatchAppointmentsCount   Int      @default(0) // already included in matchAppointmentsCount
 }
 
-// Hours that were not tracked on the platform (e.g. tutoring outside of our appointment system or homeworkhelp mentors before we started tracking it), which admins add for students.
+// Activity that was not tracked on the platform (e.g. tutoring outside of our appointment system or homeworkhelp mentors before we started tracking it), which admins add for students.
 // They are added as-is to every instant certificate the student creates, without custom rounding or bonus logic
-model instant_certificate_extra_hours {
-  id        Int                                  @id @default(autoincrement())
-  createdAt DateTime                             @default(now()) @db.Timestamp(6)
-  studentId Int
-  student   student                              @relation(fields: [studentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  type      instant_certificate_extra_hours_type
-  duration  Int // in minutes
-  reason    String                               @db.VarChar
-  // UserID of the admin who added the hours
-  createdBy String                               @db.VarChar
+model instant_certificate_manual_entry {
+  id                Int                                   @id @default(autoincrement())
+  createdAt         DateTime                              @default(now()) @db.Timestamp(6)
+  studentId         Int
+  student           student                               @relation(fields: [studentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  type              instant_certificate_manual_entry_type
+  duration          Int // in minutes
+  // Number of appointments the entry corresponds to, only for type match
+  appointmentsCount Int                                   @default(0)
+  reason            String                                @db.VarChar
+  // UserID of the admin who added the entry
+  createdBy         String                                @db.VarChar
 }
 
-enum instant_certificate_extra_hours_type {
+enum instant_certificate_manual_entry_type {
   match
   homework_help
 }
@@ -806,17 +809,17 @@ model student {
   referredById String? @db.VarChar
 
   // Stores a structure like { weeklyAvailability: { monday: [{ from: 600 (minutes of the day), to: 660 }, ...], friday: [{ from: 780, to: 840 }], ... } }
-  calendarPreferences             Json?                             @db.Json
-  subcourse_mentors_student       subcourse_mentors_student[]
-  jobStatus                       student_jobstatus_enum?
-  formalEducation                 String?
-  specialTeachingExperience       String[]                          @default([])
+  calendarPreferences              Json?                              @db.Json
+  subcourse_mentors_student        subcourse_mentors_student[]
+  jobStatus                        student_jobstatus_enum?
+  formalEducation                  String?
+  specialTeachingExperience        String[]                           @default([])
   // How many matches a student can have at the same time, if not set, then it's unrestricted
-  maxParallelMatches              Int?
+  maxParallelMatches               Int?
   // Used by screeners to document how many trainings a student has attended
-  furtherTrainingsAttendedCount   Int?                              @default(0)
-  internship                      internship[]
-  instant_certificate_extra_hours instant_certificate_extra_hours[]
+  furtherTrainingsAttendedCount    Int?                               @default(0)
+  internship                       internship[]
+  instant_certificate_manual_entry instant_certificate_manual_entry[]
 }
 
 model internship {
