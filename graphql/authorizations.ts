@@ -364,7 +364,7 @@ export const authorizationEnhanceMap: Required<ResolversEnhanceMap> = {
     Admin_user_flag: allAdmin,
     Lecture_feedback: allAdmin,
     Internship: allAdmin,
-    Instant_certificate_extra_hours: allAdmin,
+    Instant_certificate_manual_entry: allAdmin,
 };
 
 /* Some entities are generally accessible by multiple users, however some fields of them are
@@ -522,7 +522,7 @@ export const authorizationModelEnhanceMap: ModelsEnhanceMap = {
             maxParallelMatches: adminOrOwnerOrScreener,
             furtherTrainingsAttendedCount: onlyAdminOrScreener,
             internship: adminOrOwnerOrScreener,
-            instant_certificate_extra_hours: nobody,
+            instant_certificate_manual_entry: nobody,
         }),
     },
 

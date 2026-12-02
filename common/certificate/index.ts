@@ -7,7 +7,7 @@ import * as Notification from '../notification';
 import {
     course_category_enum,
     instant_certificate as InstantCertificate,
-    instant_certificate_extra_hours_type as InstantCertificateExtraHoursType,
+    instant_certificate_manual_entry_type as InstantCertificateManualEntryType,
     lecture_appointmenttype_enum,
     participation_certificate as ParticipationCertificate,
     Prisma,
@@ -155,16 +155,20 @@ async function getStudentScreeningDate(requester: Pick<Student, 'id' | 'createdA
     return dates.length ? new Date(Math.min(...dates)) : requester.createdAt;
 }
 
-// Sum of the hours admins added manually for the student, in minutes per type
-async function getInstantCertificateExtraHours(requester: Pick<Student, 'id'>): Promise<Record<InstantCertificateExtraHoursType, number>> {
-    const sums = await prisma.instant_certificate_extra_hours.groupBy({
+// Sum of the duration (in minutes) and appointments of the manual entries admins added for the student
+async function getManualEntrySums(requester: Pick<Student, 'id'>) {
+    const sums = await prisma.instant_certificate_manual_entry.groupBy({
         by: ['type'],
         where: { studentId: requester.id },
-        _sum: { duration: true },
+        _sum: { duration: true, appointmentsCount: true },
     });
 
-    const durationOf = (type: InstantCertificateExtraHoursType) => sums.find((it) => it.type === type)?._sum.duration ?? 0;
-    return { match: durationOf('match'), homework_help: durationOf('homework_help') };
+    const sumOf = (type: InstantCertificateManualEntryType) => sums.find((it) => it.type === type)?._sum;
+    return {
+        matchDuration: sumOf('match')?.duration ?? 0,
+        matchAppointmentsCount: sumOf('match')?.appointmentsCount ?? 0,
+        homeworkHelpDuration: sumOf('homework_help')?.duration ?? 0,
+    };
 }
 
 export async function createInstantCertificate(
@@ -316,9 +320,9 @@ export async function createInstantCertificate(
         _sum: { duration: true },
     });
 
-    const extraHoursPromise = getInstantCertificateExtraHours(requester);
+    const manualEntriesPromise = getManualEntrySums(requester);
 
-    const [matchesCount, matchAppointments, courseParticipants, courseAppointments, appointmentsForDuration, homeworkHelpDuration, extraHours] =
+    const [matchesCount, matchAppointments, courseParticipants, courseAppointments, appointmentsForDuration, homeworkHelpDuration, manualEntries] =
         await Promise.all([
             matchesCountPromise,
             matchAppointmentsCountPromise,
@@ -326,7 +330,7 @@ export async function createInstantCertificate(
             courseAppointmentsAggregatePromise,
             appointmentsForDurationPromise,
             homeworkHelpDurationPromise,
-            extraHoursPromise,
+            manualEntriesPromise,
         ]);
     const courseParticipantsCount = courseParticipants.length;
     const validMatchAppointments = matchAppointments.filter((lecture) => {
@@ -342,11 +346,13 @@ export async function createInstantCertificate(
         return lecture.joinedBy.length >= 2 && lecture.joinedBy.includes(userForStudent(requester).userID);
     });
 
-    // Extra hours added by admins are added as-is, after rounding and bonus were applied to the tracked appointments
-    const totalAppointmentsDuration = getTotalAppointmentsDuration(appointmentsForDuration, requester) + extraHours.match;
+    // Manual entries are added as-is, after rounding and bonus were applied to the tracked appointments
+    const totalAppointmentsDuration = getTotalAppointmentsDuration(appointmentsForDuration, requester) + manualEntries.matchDuration;
     const totalMatchAppointmentsDuration =
-        validMatchAppointments.reduce((sum, l) => sum + getAppointmentDuration(l), 0) + getBonusDuration(validMatchAppointments, requester) + extraHours.match;
-    const totalHomeworkHelpDuration = (homeworkHelpDuration._sum.duration ?? 0) + extraHours.homework_help;
+        validMatchAppointments.reduce((sum, l) => sum + getAppointmentDuration(l), 0) +
+        getBonusDuration(validMatchAppointments, requester) +
+        manualEntries.matchDuration;
+    const totalHomeworkHelpDuration = (homeworkHelpDuration._sum.duration ?? 0) + manualEntries.homeworkHelpDuration;
 
     const screeningDate = await getStudentScreeningDate(requester);
 
@@ -356,15 +362,16 @@ export async function createInstantCertificate(
             uuid: randomBytes(6).toString('hex').toUpperCase(),
             startDate: screeningDate,
             matchesCount,
-            matchAppointmentsCount: validMatchAppointments.length,
+            matchAppointmentsCount: validMatchAppointments.length + manualEntries.matchAppointmentsCount,
             totalMatchAppointmentsDuration,
             courseParticipantsCount,
             courseAppointmentsCount: validCourseAppointments.length,
             totalCourseAppointmentDuration: validCourseAppointments.reduce((sum, l) => sum + (l.duration ?? 0), 0),
             totalAppointmentsDuration,
             homeworkHelpDuration: totalHomeworkHelpDuration === 0 ? undefined : totalHomeworkHelpDuration,
-            extraMatchDuration: extraHours.match,
-            extraHomeworkHelpDuration: extraHours.homework_help,
+            manualMatchDuration: manualEntries.matchDuration,
+            manualHomeworkHelpDuration: manualEntries.homeworkHelpDuration,
+            manualMatchAppointmentsCount: manualEntries.matchAppointmentsCount,
             trainingDuration: hasCompletedTrainingDuration ? TRAINING_DURATION_MINUTES : 0,
             isInternship: requester.cooperationID ? COOPERATIONS_WITH_INTERNSHIPS.includes(requester.cooperationID?.toString()) : false,
         },
