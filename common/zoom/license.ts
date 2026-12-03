@@ -13,6 +13,8 @@ export const ZOOM_LICENSE_GRACE_PERIOD_DAYS = 30;
 // Students who have not logged in for this long lose their license, even if they have an aktiv match
 export const ZOOM_LICENSE_INACTIVITY_MONTHS = 3;
 
+const CHUNK_SIZE = 100;
+
 const isCleanupDryRun = () => process.env.ZOOM_LICENSE_CLEANUP_DRY_RUN !== 'false';
 
 function isInactive(student: Pick<Student, 'lastLogin'>) {
@@ -72,30 +74,43 @@ export async function freeUnusedZoomLicenses() {
     }
 
     const dryRun = isCleanupDryRun();
-    const licensedStudents = await prisma.student.findMany({
-        where: { zoomUserId: { not: null } },
-        select: { id: true, zoomUserId: true, lastLogin: true },
-    });
 
+    let total = 0;
     let freed = 0;
     let failed = 0;
-    for (const student of licensedStudents) {
-        try {
-            if (!(await canRemoveZoomLicense(student))) {
-                continue;
-            }
 
-            if (dryRun) {
-                logger.info(`[DRY RUN] Would free Zoom license of Student(${student.id})`);
-            } else {
-                await deleteZoomUser(student);
+    const getChunk = (lastId: number) =>
+        prisma.student.findMany({
+            where: { zoomUserId: { not: null }, id: { gt: lastId } },
+            select: { id: true, zoomUserId: true, lastLogin: true },
+            orderBy: { id: 'asc' },
+            take: CHUNK_SIZE,
+        });
+
+    let licensedStudents = await getChunk(0);
+    while (licensedStudents.length > 0) {
+        total += licensedStudents.length;
+
+        for (const student of licensedStudents) {
+            try {
+                if (!(await canRemoveZoomLicense(student))) {
+                    continue;
+                }
+
+                if (dryRun) {
+                    logger.info(`[DRY RUN] Would free Zoom license of Student(${student.id})`);
+                } else {
+                    await deleteZoomUser(student);
+                }
+                freed += 1;
+            } catch (error) {
+                failed += 1;
+                logger.error(`Failed to free Zoom license of Student(${student.id})`, error);
             }
-            freed += 1;
-        } catch (error) {
-            failed += 1;
-            logger.error(`Failed to free Zoom license of Student(${student.id})`, error);
         }
+
+        licensedStudents = await getChunk(licensedStudents[licensedStudents.length - 1].id);
     }
 
-    logger.info(`${dryRun ? '[DRY RUN] Would have freed' : 'Freed'} ${freed} of ${licensedStudents.length} Zoom licenses (${failed} failed)`);
+    logger.info(`${dryRun ? '[DRY RUN] Would have freed' : 'Freed'} ${freed} of ${total} Zoom licenses (${failed} failed)`);
 }
