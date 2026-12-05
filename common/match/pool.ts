@@ -8,6 +8,7 @@ import { cleanupUnconfirmed, InterestConfirmationStatus, requestInterestConfirma
 import { userSearch } from '../user/search';
 import { addPupilScreening } from '../pupil/screening';
 import assert from 'assert';
+import { AdminUserFlagType } from '../user/admin_user_flag';
 import { computeMatchings, getMatchExclusions, MatchOffer, MatchRequest, pupilsToRequests, studentsToOffers } from './matching';
 
 const logger = getLogger('MatchingPool');
@@ -41,14 +42,14 @@ export interface MatchPool {
     readonly autoInviteForScreening?: boolean;
 
     // Users with any of these flags are excluded from the pool
-    readonly excludeAdminUserFlags?: readonly string[];
+    readonly excludeAdminUserFlags?: readonly AdminUserFlagType[];
     // Only users with any of these flags are part of the pool
-    readonly requireAdminUserFlags?: readonly string[];
+    readonly requireAdminUserFlags?: readonly AdminUserFlagType[];
 }
 
 /* ---------------- UTILS ------------------------------------- */
 
-async function adminFlaggedIds(flags: readonly string[], type: 'pupil' | 'student') {
+async function adminFlaggedIds(flags: readonly AdminUserFlagType[], type: 'pupil' | 'student') {
     const rows = await prisma.admin_user_flag.findMany({
         where: { flag: { in: [...flags] }, userId: { startsWith: `${type}/` } },
         select: { userId: true },
@@ -227,9 +228,6 @@ function addPupilScreeningFilter(query: Prisma.pupilWhereInput, toggles: string[
 
 /* ---------------------- POOLS ----------------------------------- */
 
-// Users with this admin user flag are not matched in lern-fair-now until an admin removes the flag
-export const MATCHING_ON_HOLD_FLAG = 'MATCHING_ON_HOLD';
-
 export const TEST_POOL = {
     name: 'TEST-DO-NOT-USE',
     toggles: ['allow-unverified'],
@@ -254,7 +252,7 @@ const _pools = [
         name: 'lern-fair-now',
         autoInviteForScreening: false,
         // Admins put users on hold with this flag to double check them before they are matched
-        excludeAdminUserFlags: [MATCHING_ON_HOLD_FLAG],
+        excludeAdminUserFlags: [AdminUserFlagType.MATCHING_ON_HOLD],
         toggles: [...INTEREST_CONFIRMATION_TOGGLES, ...PUPIL_SCREENING_TOGGLES],
 
         pupilsToMatch: (toggles: (InterestConfirmationToggle | PupilScreeningToggle)[]): Prisma.pupilWhereInput => {
