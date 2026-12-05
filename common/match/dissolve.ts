@@ -5,7 +5,8 @@ import { userForStudent, userForPupil, User } from '../user';
 import { logTransaction } from '../transactionlog/log';
 import { PrerequisiteError, RedundantError } from '../util/error';
 import * as Notification from '../notification';
-import { canRemoveZoomLicense, getMatchHash } from './util';
+import { getMatchHash } from './util';
+import { canRemoveZoomLicense } from '../zoom/license';
 import { deleteZoomUser } from '../zoom/user';
 import moment from 'moment';
 import { invalidateAllScreeningsOfPupil } from '../pupil/screening';
@@ -75,7 +76,7 @@ export async function dissolveMatch(
     const matchDate = '' + +match.createdAt;
     const uniqueId = '' + match.id;
 
-    if ((await canRemoveZoomLicense(match.studentId)) && student.zoomUserId) {
+    if (student.zoomUserId && (await canRemoveZoomLicense(student))) {
         await deleteZoomUser(student);
     }
     await Notification.actionTaken(userForStudent(student), 'tutor_match_dissolved', { pupil, matchHash, matchDate, uniqueId });
