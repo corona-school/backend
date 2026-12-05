@@ -1042,8 +1042,11 @@ model admin_user_flag {
   userId    String   @db.VarChar
   createdAt DateTime @default(now()) @db.Timestamp(6)
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamp(6)
+  // One of AdminUserFlagType (common/user/admin_user_flag.ts), stored as string to avoid migrations for new flags
   flag      String   @db.VarChar
   metadata  Json?    @db.Json
+  // The user who created the flag, null if it was created automatically by the system
+  createdBy String?  @db.VarChar
 }
 
 model lecture_feedback {
