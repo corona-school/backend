@@ -25,6 +25,7 @@ import {
 import { LoginOption } from '../../common/secret';
 import { StudentScreeningType } from '../../common/student/screening';
 import { AppointmentRole } from '../../common/appointment/util';
+import { AdminUserFlagType } from '../../common/user/admin_user_flag';
 
 registerEnumType(PupilEmailOwner, {
     name: 'PupilEmailOwner',
@@ -100,3 +101,4 @@ registerEnumType(AppointmentRole, { name: 'AppointmentRole' });
 registerEnumType(JobStatus, { name: 'StudentJobStatus' });
 registerEnumType(CooperationType, { name: 'CooperationType' });
 registerEnumType(LearningOfferConstraintsEnum, { name: 'LearningOfferConstraintsEnum' });
+registerEnumType(AdminUserFlagType, { name: 'AdminUserFlagType' });
