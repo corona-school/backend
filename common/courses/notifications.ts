@@ -3,7 +3,7 @@ import { getLogger } from '../logger/logger';
 import * as Notification from '../../common/notification';
 import { userForPupil } from '../user';
 import * as Prisma from '@prisma/client';
-import { getFirstLecture } from './lectures';
+import { getFirstLecture, getNextLecture } from './lectures';
 import { parseSubjectString } from '../util/subjectsutils';
 import { getCourseCapacity, getCourseImageURL, getGradeRangeLabel } from './util';
 import { getCourse } from '../../graphql/util';
@@ -32,7 +32,9 @@ export async function sendSubcourseCancelNotifications(
 }
 
 export async function getNotificationContextForSubcourse(course: { name: string; description: string; imageKey: string }, subcourse: Prisma.subcourse) {
-    const { start } = await getFirstLecture(subcourse);
+    // Users joining a course that already started should see the next lecture, not one in the past.
+    // Once all lectures are over (e.g. for notifications after the course ended), the first one is shown
+    const { start } = (await getNextLecture(subcourse)) ?? (await getFirstLecture(subcourse));
 
     const date = start.toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin', day: 'numeric', month: 'long', year: 'numeric' });
     const day = start.toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin', weekday: 'long' });
