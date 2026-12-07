@@ -219,16 +219,21 @@ async function removeParticipantFromCourseChat(user: User, conversationId: strin
     const userId = userIdToTalkJsId(user.userID);
     try {
         const response = await fetch(`${TALKJS_CONVERSATION_API_URL}/${conversationId}/participants/${userId}`, {
-            method: 'PATCH',
+            method: 'DELETE',
             headers: {
                 Authorization: `Bearer ${TALKJS_SECRET_KEY}`,
-                'Content-Type': 'application/json',
             },
-            body: JSON.stringify({
-                access: ChatAccess.NONE,
-                notify: false,
-            }),
         });
+
+        if (response.status === 404) {
+            logger.info(`User(${user.userID}) was not a participant of Chat(${conversationId}), nothing to remove`, {
+                conversationId,
+                userID: user.userID,
+                response: await response.text(),
+            });
+            return;
+        }
+
         await checkResponseStatus(response);
         logger.info(`Removed User(${user.userID}) from Chat(${conversationId})`, { conversationId, userID: user.userID });
     } catch (error) {
