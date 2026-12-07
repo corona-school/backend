@@ -11,7 +11,7 @@ import {
     school as School,
     pupil_email_owner_enum as PupilEmailOwner,
 } from '@prisma/client';
-import { ValidateEmail } from '../validators';
+import { ValidateEmail, ValidateName } from '../validators';
 import { BecomeTutorData, RegisterStudentData } from '../../common/student/registration';
 
 @InputType()
@@ -39,10 +39,12 @@ export class RegistrationSchool {
 export class RegisterPupilInput implements RegisterPupilData {
     @Field((type) => String)
     @MaxLength(100)
+    @ValidateName()
     firstname: string;
 
     @Field((type) => String)
     @MaxLength(100)
+    @ValidateName({ allowEmpty: true })
     lastname: string;
 
     @Field((type) => PupilEmailOwner)
@@ -78,10 +80,12 @@ export class RegisterPupilInput implements RegisterPupilData {
 export class RegisterStudentInput implements RegisterStudentData {
     @Field((type) => String)
     @MaxLength(100)
+    @ValidateName()
     firstname: string;
 
     @Field((type) => String)
     @MaxLength(100)
+    @ValidateName({ allowEmpty: true })
     lastname: string;
 
     @Field((type) => String)

@@ -38,7 +38,7 @@ import { NotificationPreferences } from '../types/preferences';
 import { getLogger } from '../../common/logger/logger';
 import { createRemissionRequestPDF } from '../../common/remission-request';
 import { addFile, getFileURL } from '../files';
-import { validateEmail, ValidateEmail } from '../validators';
+import { validateEmail, ValidateEmail, ValidateName, validateName } from '../validators';
 import { internship_status_enum, screening_jobstatus_enum } from '../../graphql/generated';
 import { createZoomUser, deleteZoomUser } from '../../common/zoom/user';
 import { GraphQLJSON } from 'graphql-scalars';
@@ -138,9 +138,11 @@ class StudentRegisterPlusManyInput {
 @InputType()
 export class StudentUpdateInput {
     @Field((type) => String, { nullable: true })
+    @ValidateName()
     firstname?: string;
 
     @Field((type) => String, { nullable: true })
+    @ValidateName({ allowEmpty: true })
     lastname?: string;
 
     @Field((type) => String, { nullable: true })
@@ -291,8 +293,8 @@ export async function updateStudent(
     const computedState = (state === student_state_enum.other || !state) && zipCode ? getStateFromZip(Number(zipCode)) : state;
     const res = await prismaInstance.student.update({
         data: {
-            firstname: ensureNoNull(firstname),
-            lastname: ensureNoNull(lastname),
+            firstname: ensureNoNull(validateName(firstname)),
+            lastname: ensureNoNull(validateName(lastname, { allowEmpty: true })),
             email: ensureNoNull(email),
             subjects: subjects ? JSON.stringify(subjects.map(toStudentSubjectDatabaseFormat)) : undefined,
             registrationSource: ensureNoNull(registrationSource),

@@ -18,7 +18,7 @@ import { StudentUpdateInput, updateStudent } from '../student/mutations';
 import { PupilUpdateInput, updatePupil } from '../pupil/mutations';
 import { NotificationPreferences } from '../types/preferences';
 import { deactivateStudent } from '../../common/student/activation';
-import { ValidateEmail } from '../validators';
+import { ValidateName } from '../validators';
 import { getLogger } from '../../common/logger/logger';
 import { GraphQLBoolean } from 'graphql';
 import { BecomeTutorInput, RegisterPupilInput, RegisterStudentInput } from '../types/userInputs';
@@ -30,10 +30,12 @@ import { CalendarPreferences } from '../types/calendarPreferences';
 class MeUpdateInput {
     @Field((type) => String, { nullable: true })
     @MaxLength(100)
+    @ValidateName()
     firstname?: string;
 
     @Field((type) => String, { nullable: true })
     @MaxLength(100)
+    @ValidateName({ allowEmpty: true })
     lastname?: string;
 
     @Field((type) => Date, { nullable: true })
