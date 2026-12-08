@@ -28,7 +28,7 @@ import { DeactivationReason, userForPupil } from '../../common/user';
 import { MaxLength } from 'class-validator';
 import { NotificationPreferences } from '../types/preferences';
 import { addPupilScreening, invalidatePupilScreening, updatePupilScreening } from '../../common/pupil/screening';
-import { ValidateEmail } from '../validators';
+import { ValidateEmail, ValidateName, validateName } from '../validators';
 import { getLogger } from '../../common/logger/logger';
 import { RegistrationSchool } from '../types/userInputs';
 import moment from 'moment';
@@ -45,9 +45,11 @@ const logger = getLogger(`Pupil Mutations`);
 @InputType()
 export class PupilUpdateInput {
     @Field((type) => String, { nullable: true })
+    @ValidateName()
     firstname?: string;
 
     @Field((type) => String, { nullable: true })
+    @ValidateName({ allowEmpty: true })
     lastname?: string;
 
     @Field((type) => String, { nullable: true })
@@ -212,8 +214,8 @@ export async function updatePupil(
 
     const res = await prismaInstance.pupil.update({
         data: {
-            firstname: ensureNoNull(firstname),
-            lastname: ensureNoNull(lastname),
+            firstname: ensureNoNull(validateName(firstname)),
+            lastname: ensureNoNull(validateName(lastname, { allowEmpty: true })),
             email: ensureNoNull(email),
             // TODO: Store numbers as numbers maybe ...
             grade: gradeAsInt ? `${gradeAsInt}. Klasse` : undefined,
