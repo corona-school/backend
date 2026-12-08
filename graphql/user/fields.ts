@@ -273,7 +273,11 @@ export class UserFieldsResolver {
     @Authorized(Role.ADMIN)
     @LimitEstimated(ACCUMULATED_LIMIT) // no subqueries allowed
     async usersForCampaign(
-        @Arg('notificationType') notificationType?: string, // If set, only users that can receive this type of notification via email or push are returned
+        @Arg('notificationType', {
+            nullable: true,
+            description: 'If set, only users that can receive this type of notification via email or push are returned',
+        })
+        notificationType?: string,
         @Arg('pupilQuery', { nullable: true }) pupilQuery?: PupilWhereInput,
         @Arg('studentQuery', { nullable: true }) studentQuery?: StudentWhereInput
     ) {
