@@ -1,12 +1,13 @@
 import { lecture as Appointment, lecture_appointmenttype_enum as AppointmentType } from '@prisma/client';
 import { prisma } from '../prisma';
-import { getStudent, User, userForPupil, userForStudent } from '../user';
+import { getStudent, getUser, User, userForPupil, userForStudent } from '../user';
 import * as Notification from '../notification';
 import { getLogger } from '../logger/logger';
 import { getAppointmentForNotification } from './util';
 import { deleteZoomMeeting } from '../zoom/scheduled-meeting';
 import { PrerequisiteError, RedundantError } from '../util/error';
 import { getNotificationContextForSubcourse } from '../courses/notifications';
+import { deleteNonSubmittedLectureFeedback } from '../lecture-feedback';
 
 const logger = getLogger('Appointment');
 
@@ -34,10 +35,23 @@ export async function cancelAppointment(user: User, appointment: Appointment, si
         data: { isCanceled: true },
         where: { id: appointment.id },
     });
-
     logger.info(`Appointment(${appointment.id}) was cancelled by User(${user.userID})`);
 
-    const student = await getStudent(user);
+    try {
+        await deleteNonSubmittedLectureFeedback(appointment);
+    } catch (error) {
+        logger.error(`Failed to delete non-submitted lecture feedback for Appointment(${appointment.id})`, error);
+    }
+
+    let student;
+
+    if (!user.studentId) {
+        const [organizerId] = appointment.organizerIds;
+        const organizer = await getUser(organizerId);
+        student = await getStudent(organizer);
+    } else {
+        student = await getStudent(user);
+    }
 
     switch (appointment.appointmentType) {
         case AppointmentType.group: {

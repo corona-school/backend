@@ -22,7 +22,7 @@ import { ApolloServer } from 'apollo-server-express';
 import { GraphQLLogger } from './logging';
 import { PluginDefinition } from 'apollo-server-core';
 import { ExtendFieldsPupilResolver } from './pupil/fields';
-import { ExtendedFieldsSubcourseResolver } from './subcourse/fields';
+import { ExtendedFieldsSubcourseResolver, SubcourseListResolver } from './subcourse/fields';
 import { ExtendedFieldsCourseResolver } from './course/fields';
 import { ExtendedFieldsMatchResolver } from './match/fields';
 import { MutateNotificationResolver } from './notification/mutations';
@@ -80,6 +80,10 @@ import { LearningNoteMutationsResolver } from './learning/note/mutations';
 import { ExternalSchoolResolver } from './external_school/fields';
 import { MutateLessonPlanResolver } from './lessonplan/mutations';
 import { MutateInstantCertificateResolver } from './instant_certificate/mutations';
+import { AdminUserFlagMutationsResolver } from './admin_user_flags/mutations';
+import { LectureFeedbackMutationsResolver } from './lecture_feedback/mutations';
+import { LectureFeedbackFieldsResolver } from './lecture_feedback/fields';
+import { AdminUserFlagFieldsResolver } from './admin_user_flags/field';
 
 applyResolversEnhanceMap(authorizationEnhanceMap);
 applyResolversEnhanceMap(complexityEnhanceMap);
@@ -103,6 +107,7 @@ const schema = buildSchemaSync({
 
         FindManySubcourseResolver,
         ExtendedFieldsSubcourseResolver,
+        SubcourseListResolver,
         MutateSubcourseResolver,
 
         ExtendedFieldsLectureResolver,
@@ -211,6 +216,14 @@ const schema = buildSchemaSync({
         ExternalSchoolResolver,
 
         MutateLessonPlanResolver,
+
+        /** Admin User Flags */
+        AdminUserFlagMutationsResolver,
+        AdminUserFlagFieldsResolver,
+
+        /** Microfeedback */
+        LectureFeedbackMutationsResolver,
+        LectureFeedbackFieldsResolver,
     ],
     authChecker,
 });

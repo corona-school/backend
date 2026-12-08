@@ -68,7 +68,6 @@ export enum SystemMessage {
 export enum ChatAccess {
     READ = 'Read',
     READWRITE = 'ReadWrite',
-    NONE = 'None',
 }
 
 export enum FinishedReason {

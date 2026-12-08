@@ -29,12 +29,14 @@ import systemMessages from '../chat/localization';
 import { cancelAppointment } from '../appointment/cancel';
 import { User, userForStudent } from '../user';
 import { addGroupAppointmentsOrganizer, removeGroupAppointmentsOrganizer } from '../appointment/participants';
-import { sendPupilCoursePromotion, sendSubcourseCancelNotifications } from './notifications';
+import { getNotificationContextForSubcourse, sendPupilCoursePromotion, sendSubcourseCancelNotifications } from './notifications';
 import * as Notification from '../../common/notification';
 import { deleteAchievementsForSubcourse, deleteCourseAchievementsForStudents } from '../../common/achievement/delete';
 import { ValidationError } from 'apollo-server-express';
 import { getContextForGroupAppointmentReminder } from '../appointment/util';
 import { isSubcourseSilent } from './util';
+import { deleteZoomMeeting } from '../zoom/scheduled-meeting';
+import { DEFAULT_BUCKET, deleteS3File } from '../file-bucket';
 
 const logger = getLogger('Course States');
 
@@ -121,6 +123,67 @@ export async function deleteCourse(course: Course) {
     logger.info(`Course (${course.id}) deleted successfully`);
 }
 
+/* ------------------ Course Draft Delete ------------- */
+
+export async function canDeleteCourseDraft(course: Course): Promise<Decision> {
+    if (course.courseState !== CourseState.created) {
+        return { allowed: false, reason: 'not-a-draft' };
+    }
+
+    const publishedSubcourses = await prisma.subcourse.count({ where: { courseId: course.id, published: true } });
+    if (publishedSubcourses > 0) {
+        return { allowed: false, reason: 'has-published-subcourses' };
+    }
+
+    return { allowed: true };
+}
+
+// Deletes a draft course together with everything attached to it (subcourses, lectures, zoom meetings, image, ectc)
+export async function deleteCourseDraft(course: Course) {
+    const can = await canDeleteCourseDraft(course);
+    if (!can.allowed) {
+        throw new ValidationError(`Cannot delete draft Course ${course.id}, reason: ${can.reason}`);
+    }
+
+    const subcourses = await prisma.subcourse.findMany({ where: { courseId: course.id }, include: { lecture: true } });
+    const subcourseIds = subcourses.map((it) => it.id);
+
+    for (const subcourse of subcourses) {
+        await deleteAchievementsForSubcourse(subcourse.id);
+
+        for (const lecture of subcourse.lecture) {
+            if (lecture.zoomMeetingId) {
+                // A failing Zoom API should not prevent the user from deleting the draft...
+                try {
+                    await deleteZoomMeeting(lecture);
+                } catch (error) {
+                    logger.error(
+                        `Failed to delete Zoom Meeting ${lecture.zoomMeetingId} of Appointment(${lecture.id}) while deleting draft Course(${course.id})`,
+                        error
+                    );
+                }
+            }
+        }
+    }
+
+    // A draft only contains lectures attached
+    await prisma.$transaction(async (tx) => {
+        await tx.lecture.deleteMany({ where: { subcourseId: { in: subcourseIds } } });
+        await tx.subcourse.deleteMany({ where: { id: { in: subcourseIds } } });
+        await tx.course.delete({ where: { id: course.id } });
+    });
+
+    if (course.imageKey) {
+        try {
+            await deleteS3File(course.imageKey, DEFAULT_BUCKET);
+        } catch (error) {
+            logger.error(`Failed to delete image ${course.imageKey} of deleted draft Course(${course.id})`, error);
+        }
+    }
+
+    logger.info(`Draft Course (${course.id}) and its Subcourse deleted successfully`);
+}
+
 /* ------------------ Subcourse Delete ------------- */
 
 export function canDeleteSubcourse(subcourse: Subcourse) {
@@ -136,7 +199,6 @@ export async function deleteSubcourse(subcourse: Subcourse) {
     if (!can.allowed) {
         throw new ValidationError(`Cannot delete Subcourse ${subcourse.id}, reason: ${can.reason}`);
     }
-    await prisma.course_participation_certificate.deleteMany({ where: { subcourseId: subcourse.id } });
     logger.info(`Deleted course participation certificate for subcourse ${subcourse.id}`);
     await prisma.lecture.deleteMany({ where: { subcourseId: subcourse.id } });
     logger.info(`Deleted lectures for subcourse ${subcourse.id}`);
@@ -232,13 +294,26 @@ export async function cancelSubcourse(user: User, subcourse: Subcourse) {
         throw new Error(`Cannot cancel Subcourse(${subcourse.id}), reason: ${can.reason}`);
     }
 
-    await prisma.subcourse.update({ data: { cancelled: true }, where: { id: subcourse.id } });
     const course = await getCourse(subcourse.courseId);
-    const courseAppointments = await prisma.lecture.findMany({ where: { subcourseId: subcourse.id } });
+    // The context depends on the first non-cancelled lecture, so it has to be built before the appointments are cancelled
+    const hasLectures = (await prisma.lecture.count({ where: { subcourseId: subcourse.id, isCanceled: false } })) > 0;
+    const notificationContext = hasLectures ? await getNotificationContextForSubcourse(course, subcourse) : null;
+
+    await prisma.subcourse.update({ data: { cancelled: true }, where: { id: subcourse.id } });
+    // Past appointments already took place, so they are kept (e.g. for statistics, appointment history and feedback)
+    const courseAppointments = await prisma.lecture.findMany({ where: { subcourseId: subcourse.id, start: { gte: new Date() } } });
     for (const appointment of courseAppointments) {
-        await cancelAppointment(user, appointment, /* silent */ true, /* force */ true);
+        try {
+            await cancelAppointment(user, appointment, /* silent */ true, /* force */ true);
+        } catch (error) {
+            logger.info(`Appointment(${appointment.id}) of Subcourse(${subcourse.id}) was already cancelled`);
+        }
     }
-    await sendSubcourseCancelNotifications(course, subcourse);
+    if (notificationContext) {
+        await sendSubcourseCancelNotifications(course, subcourse, notificationContext);
+    } else {
+        logger.info(`No lectures found: no cancellation mails sent for Subcourse(${subcourse.id})`);
+    }
     logger.info(`Subcourse (${subcourse.id}) was cancelled`);
 
     await deleteAchievementsForSubcourse(subcourse.id);

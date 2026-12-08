@@ -7,11 +7,14 @@ import * as Notification from '../notification';
 import {
     course_category_enum,
     instant_certificate as InstantCertificate,
+    instant_certificate_manual_entry_type as InstantCertificateManualEntryType,
+    lecture_appointmenttype_enum,
     participation_certificate as ParticipationCertificate,
     Prisma,
     pupil as Pupil,
     student as Student,
     student,
+    student_screening_status_enum,
 } from '@prisma/client';
 import assert from 'assert';
 import { createSecretEmailToken } from '../secret';
@@ -36,6 +39,8 @@ export type Language = (typeof LANGUAGES)[number];
 export const DefaultLanguage = 'de';
 
 export const CERTIFICATE_MEDIUMS = ['Video-Chat', 'E-Mail', 'Telefon', 'Chat-Nachrichten'] as const;
+const JOINED_BY_INTRODUCTION_DATE = new Date('2025-03-25');
+const ACTUAL_DURATION_INTRODUCTION_DATE = new Date('2026-10-01');
 
 export enum CertificateState {
     manual = 'manual', // student did not request approval
@@ -89,6 +94,83 @@ export async function getCertificatePDF(certificateId: string, requestor: Studen
     return pdf;
 }
 
+interface Appointment {
+    appointmentType: lecture_appointmenttype_enum;
+    start: Date;
+    duration?: number;
+    actualDuration?: number;
+    joinedBy: string[];
+}
+
+// We add 5 minutes to the duration and then round it up to the nearest 15 minutes
+const roundSupportDuration = (duration: number) => {
+    return Math.ceil((duration + 5) / 15) * 15;
+};
+
+// We give extra time of 60 mins for every 6 lectures that actually happened (both HuH and SuS present)
+// This only applies to lectures after the introduction of actual duration
+const getBonusDuration = (appointments: Appointment[], requester: Student) => {
+    const validAppointments = appointments.filter((l) => {
+        const isAfterActualDurationIntroduction = l.start >= ACTUAL_DURATION_INTRODUCTION_DATE;
+        const bothJoined = l.joinedBy.length >= 2 && l.joinedBy.includes(userForStudent(requester).userID);
+        const isMatchAppointment = l.appointmentType === 'match';
+        return isAfterActualDurationIntroduction && bothJoined && isMatchAppointment;
+    });
+
+    const bonusDuration = Math.floor(validAppointments.length / 6) * 60; // 60 minutes for every 6 valid match appointments
+    return bonusDuration;
+};
+
+const getAppointmentDuration = (lecture: Appointment) => {
+    if (lecture.appointmentType === 'match' && lecture.start >= ACTUAL_DURATION_INTRODUCTION_DATE) {
+        return lecture.actualDuration ? roundSupportDuration(lecture.actualDuration) : 0;
+    }
+    return lecture.duration ?? 0;
+};
+
+const getTotalAppointmentsDuration = (appointments: Appointment[], requester: Student) => {
+    const appointmentsDuration = appointments
+        .filter((l) => {
+            if (l.start < JOINED_BY_INTRODUCTION_DATE) {
+                return true;
+            }
+            return l.joinedBy.length >= 2 && l.joinedBy.includes(userForStudent(requester).userID);
+        })
+        .reduce((sum, l) => sum + getAppointmentDuration(l), 0);
+    return appointmentsDuration + getBonusDuration(appointments, requester);
+};
+
+// Most recent successful screening (tutor or instructor); falls back to registration date if none exists
+async function getStudentScreeningDate(requester: Pick<Student, 'id' | 'createdAt'>) {
+    const { screening, instructor_screening } = await prisma.student.findUniqueOrThrow({
+        where: { id: requester.id },
+        select: {
+            screening: { select: { status: true, decisionTakenAt: true, createdAt: true } },
+            instructor_screening: { select: { status: true, decisionTakenAt: true, createdAt: true } },
+        },
+    });
+    const dates = [screening, instructor_screening]
+        .filter((s) => s?.status === student_screening_status_enum.success)
+        .map((s) => (s.decisionTakenAt ?? s.createdAt).getTime());
+    return dates.length ? new Date(Math.min(...dates)) : requester.createdAt;
+}
+
+// Sum of the duration (in minutes) and appointments of the manual entries admins added for the student
+async function getManualEntrySums(requester: Pick<Student, 'id'>) {
+    const sums = await prisma.instant_certificate_manual_entry.groupBy({
+        by: ['type'],
+        where: { studentId: requester.id },
+        _sum: { duration: true, appointmentsCount: true },
+    });
+
+    const sumOf = (type: InstantCertificateManualEntryType) => sums.find((it) => it.type === type)?._sum;
+    return {
+        matchDuration: sumOf('match')?.duration ?? 0,
+        matchAppointmentsCount: sumOf('match')?.appointmentsCount ?? 0,
+        homeworkHelpDuration: sumOf('homework_help')?.duration ?? 0,
+    };
+}
+
 export async function createInstantCertificate(
     requester: Student,
     lang: Language,
@@ -96,7 +178,6 @@ export async function createInstantCertificate(
 ): Promise<{ pdf: Buffer; certificate: InstantCertificate }> {
     const TRAINING_DURATION_MINUTES = 10 * 60;
     const COOPERATIONS_WITH_INTERNSHIPS = process.env.COOPERATIONS_WITH_INTERNSHIPS ? process.env.COOPERATIONS_WITH_INTERNSHIPS.split(',') : [];
-    const joinedByIntroductionDate = new Date('2025-03-25');
 
     const matchesCountPromise = prisma.match.count({
         where: {
@@ -108,11 +189,11 @@ export async function createInstantCertificate(
                     OR: [
                         {
                             // At this point joinedBy wasn't used yet.
-                            start: { lt: joinedByIntroductionDate },
+                            start: { lt: JOINED_BY_INTRODUCTION_DATE },
                         },
                         {
                             // After the introduction of joinedBy, we only want to count lectures the student actually joined.
-                            start: { gte: joinedByIntroductionDate },
+                            start: { gte: JOINED_BY_INTRODUCTION_DATE },
                             joinedBy: {
                                 has: userForStudent(requester).userID,
                             },
@@ -131,10 +212,10 @@ export async function createInstantCertificate(
             },
             OR: [
                 {
-                    start: { lt: joinedByIntroductionDate },
+                    start: { lt: JOINED_BY_INTRODUCTION_DATE },
                 },
                 {
-                    start: { gte: joinedByIntroductionDate },
+                    start: { gte: JOINED_BY_INTRODUCTION_DATE },
                     joinedBy: {
                         has: userForStudent(requester).userID,
                     },
@@ -152,7 +233,7 @@ export async function createInstantCertificate(
             },
         },
     });
-    const courseAppointmentsAggregatePromise = prisma.lecture.aggregate({
+    const courseAppointmentsAggregatePromise = prisma.lecture.findMany({
         where: {
             isCanceled: false,
             subcourse: {
@@ -163,18 +244,22 @@ export async function createInstantCertificate(
             start: { lt: new Date() },
             OR: [
                 {
-                    start: { lt: joinedByIntroductionDate },
+                    start: { lt: JOINED_BY_INTRODUCTION_DATE },
                 },
                 {
-                    start: { gte: joinedByIntroductionDate },
+                    start: { gte: JOINED_BY_INTRODUCTION_DATE },
                     joinedBy: {
                         has: userForStudent(requester).userID,
                     },
                 },
             ],
         },
-        _count: true,
-        _sum: { duration: true },
+        select: {
+            actualDuration: true,
+            duration: true,
+            joinedBy: true,
+            start: true,
+        },
     });
 
     const appointmentsForDurationPromise = prisma.lecture.findMany({
@@ -205,10 +290,10 @@ export async function createInstantCertificate(
                 {
                     OR: [
                         {
-                            start: { lt: joinedByIntroductionDate },
+                            start: { lt: JOINED_BY_INTRODUCTION_DATE },
                         },
                         {
-                            start: { gte: joinedByIntroductionDate },
+                            start: { gte: JOINED_BY_INTRODUCTION_DATE },
                             joinedBy: {
                                 has: userForStudent(requester).userID,
                             },
@@ -218,6 +303,8 @@ export async function createInstantCertificate(
             ],
         },
         select: {
+            appointmentType: true,
+            actualDuration: true,
             duration: true,
             joinedBy: true,
             start: true,
@@ -233,45 +320,58 @@ export async function createInstantCertificate(
         _sum: { duration: true },
     });
 
-    const [matchesCount, matchAppointments, courseParticipants, courseAppointmentsAggregate, appointmentsForDuration, homeworkHelpDuration] = await Promise.all(
-        [
+    const manualEntriesPromise = getManualEntrySums(requester);
+
+    const [matchesCount, matchAppointments, courseParticipants, courseAppointments, appointmentsForDuration, homeworkHelpDuration, manualEntries] =
+        await Promise.all([
             matchesCountPromise,
             matchAppointmentsCountPromise,
             uniqueCourseParticipantsPromise,
             courseAppointmentsAggregatePromise,
             appointmentsForDurationPromise,
             homeworkHelpDurationPromise,
-        ]
-    );
+            manualEntriesPromise,
+        ]);
     const courseParticipantsCount = courseParticipants.length;
     const validMatchAppointments = matchAppointments.filter((lecture) => {
-        if (lecture.start < joinedByIntroductionDate) {
+        if (lecture.start < JOINED_BY_INTRODUCTION_DATE) {
             return true;
         }
         return lecture.joinedBy.length >= 2 && lecture.joinedBy.includes(userForStudent(requester).userID);
     });
-    const totalAppointmentsDuration = appointmentsForDuration
-        .filter((l) => {
-            if (l.start < joinedByIntroductionDate) {
-                return true;
-            }
-            return l.joinedBy.length >= 2 && l.joinedBy.includes(userForStudent(requester).userID);
-        })
-        .reduce((sum, l) => sum + (l.duration ?? 0), 0);
+    const validCourseAppointments = courseAppointments.filter((lecture) => {
+        if (lecture.start < JOINED_BY_INTRODUCTION_DATE) {
+            return true;
+        }
+        return lecture.joinedBy.length >= 2 && lecture.joinedBy.includes(userForStudent(requester).userID);
+    });
+
+    // Manual entries are added as-is, after rounding and bonus were applied to the tracked appointments
+    const totalAppointmentsDuration = getTotalAppointmentsDuration(appointmentsForDuration, requester) + manualEntries.matchDuration;
+    const totalMatchAppointmentsDuration =
+        validMatchAppointments.reduce((sum, l) => sum + getAppointmentDuration(l), 0) +
+        getBonusDuration(validMatchAppointments, requester) +
+        manualEntries.matchDuration;
+    const totalHomeworkHelpDuration = (homeworkHelpDuration._sum.duration ?? 0) + manualEntries.homeworkHelpDuration;
+
+    const screeningDate = await getStudentScreeningDate(requester);
 
     const certificate = await prisma.instant_certificate.create({
         data: {
             studentId: requester.id,
             uuid: randomBytes(6).toString('hex').toUpperCase(),
-            startDate: requester.createdAt,
+            startDate: screeningDate,
             matchesCount,
-            matchAppointmentsCount: validMatchAppointments.length,
-            totalMatchAppointmentsDuration: validMatchAppointments.reduce((sum, l) => sum + (l.duration ?? 0), 0),
+            matchAppointmentsCount: validMatchAppointments.length + manualEntries.matchAppointmentsCount,
+            totalMatchAppointmentsDuration,
             courseParticipantsCount,
-            courseAppointmentsCount: courseAppointmentsAggregate._count,
-            totalCourseAppointmentDuration: courseAppointmentsAggregate._sum.duration ?? 0,
+            courseAppointmentsCount: validCourseAppointments.length,
+            totalCourseAppointmentDuration: validCourseAppointments.reduce((sum, l) => sum + (l.duration ?? 0), 0),
             totalAppointmentsDuration,
-            homeworkHelpDuration: homeworkHelpDuration._sum.duration === 0 ? undefined : homeworkHelpDuration._sum.duration,
+            homeworkHelpDuration: totalHomeworkHelpDuration === 0 ? undefined : totalHomeworkHelpDuration,
+            manualMatchDuration: manualEntries.matchDuration,
+            manualHomeworkHelpDuration: manualEntries.homeworkHelpDuration,
+            manualMatchAppointmentsCount: manualEntries.matchAppointmentsCount,
             trainingDuration: hasCompletedTrainingDuration ? TRAINING_DURATION_MINUTES : 0,
             isInternship: requester.cooperationID ? COOPERATIONS_WITH_INTERNSHIPS.includes(requester.cooperationID?.toString()) : false,
         },
@@ -347,7 +447,7 @@ export async function createCertificate(requestor: Student, matchId: string, par
 }
 
 function formatFloat(value: number | Prisma.Decimal, language: 'de' | 'en') {
-    logger.info(`Formatting value ${value} (type: ${typeof value}) for language ${language}`);
+    logger.debug(`Formatting value ${value} (type: ${typeof value}) for language ${language}`);
     return language === 'de' ? value.toFixed(2).replace('.', ',') : value.toFixed(2);
 }
 
@@ -376,7 +476,7 @@ export async function getConfirmationPage(certificateId: string, lang: Language,
             SCHUELERPROWOCHE: formatFloat(certificate.hoursPerWeek, lang),
             SCHUELERGESAMT: formatFloat(certificate.hoursTotal, lang),
             MEDIUM: certificate.medium,
-            SCREENINGDATUM: moment(certificate.student.createdAt).format('D.M.YYYY'),
+            SCREENINGDATUM: moment(await getStudentScreeningDate(certificate.student)).format('D.M.YYYY'),
             ONGOING: certificate.ongoingLessons,
         });
     } else {
@@ -404,6 +504,24 @@ export async function getConfirmationPage(certificateId: string, lang: Language,
             COURSE_APPOINTMENTS_DURATION: certificate.totalCourseAppointmentDuration / 60,
             FURTHER_TRAINING_DURATION: certificate.trainingDuration / 60,
             formatFloat: (value: number) => formatFloat(value, lang),
+            formatHoursWithMinutes: (value: number) => {
+                const duration = moment.duration(value, 'hours');
+                const getHourLabel = () => {
+                    if (duration.asHours() === 1) {
+                        return lang === 'de' ? 'Stunde' : 'hour';
+                    }
+                    return lang === 'de' ? 'Stunden' : 'hours';
+                };
+                const getMinuteLabel = () => {
+                    if (duration.minutes() === 1) {
+                        return lang === 'de' ? 'Minute' : 'minute';
+                    }
+                    return lang === 'de' ? 'Minuten' : 'minutes';
+                };
+                const minutes = duration.minutes() > 0 ? `, ${duration.minutes()} ${getMinuteLabel()}` : '';
+                const formatted = `${Math.floor(duration.asHours())} ${getHourLabel()}${minutes}`;
+                return formatted;
+            },
             IS_VERIFICATION_PAGE: true,
         });
     }
@@ -540,7 +658,7 @@ function exposeCertificate(
         uuid,
         userIs: pupil.id === to.pupilId ? 'pupil' : 'student',
         pupil: { firstname: pupil.firstname, lastname: shortenLastName(pupil.lastname) },
-        student: { firstname: student.firstname, lastname: student.lastname },
+        student: { firstname: student.firstname, lastname: student.id === to.studentId ? student.lastname : shortenLastName(student.lastname) },
         state: state as CertificateState,
     };
 }
@@ -618,6 +736,24 @@ async function createInstantPDFBinary(certificate: InstantCertificate & { studen
         COURSE_APPOINTMENTS_DURATION: certificate.totalCourseAppointmentDuration / 60,
         FURTHER_TRAINING_DURATION: certificate.trainingDuration / 60,
         formatFloat: (value: number) => formatFloat(value, lang),
+        formatHoursWithMinutes: (value: number) => {
+            const duration = moment.duration(value, 'hours');
+            const getHourLabel = () => {
+                if (duration.asHours() === 1) {
+                    return lang === 'de' ? 'Stunde' : 'hour';
+                }
+                return lang === 'de' ? 'Stunden' : 'hours';
+            };
+            const getMinuteLabel = () => {
+                if (duration.minutes() === 1) {
+                    return lang === 'de' ? 'Minute' : 'minute';
+                }
+                return lang === 'de' ? 'Minuten' : 'minutes';
+            };
+            const minutes = duration.minutes() > 0 ? `, ${duration.minutes()} ${getMinuteLabel()}` : '';
+            const formatted = `${Math.floor(duration.asHours())} ${getHourLabel()}${minutes}`;
+            return formatted;
+        },
         IS_VERIFICATION_PAGE: false,
     });
     return await generatePDFFromHTML(result, {

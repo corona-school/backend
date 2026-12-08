@@ -39,6 +39,7 @@
         "db:deploy-migrations": "prisma migrate deploy"
     },
     "dependencies": {
+        "@2toad/profanity": "^3.3.0",
         "@aws-sdk/client-s3": "^3.645.0",
         "@aws-sdk/s3-request-presigner": "^3.137.0",
         "@langchain/community": "^0.3.6",
@@ -75,7 +76,7 @@
         "lodash": "^4.17.23",
         "log4js": "^6.4.0",
         "mammoth": "^1.8.0",
-        "moment": "^2.29.2",
+        "moment": "^2.31.0",
         "moment-timezone": "^0.5.35",
         "multer": "^2.1.0",
         "munkres-algorithm": "^1.0.2",
@@ -95,7 +96,7 @@
         "uuid": "^7.0.3",
         "web-push": "^3.6.7",
         "wildcard-match": "^5.1.2",
-        "ws": "^8.17.1",
+        "ws": "^8.21.0",
         "zod": "^3.23.8"
     },
     "devDependencies": {
@@ -132,7 +133,7 @@
         "jest-mock-extended": "^3.0.5",
         "lint-staged": "^14.0.1",
         "nodemon": "^3.0.1",
-        "pre-commit": "^1.2.2",
+        "pre-commit": "^2.0.0",
         "prettier": "^2.7.1",
         "prisma": "^5.22.0",
         "ts-jest": "^29.0.5",

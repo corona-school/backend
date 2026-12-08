@@ -1,7 +1,6 @@
 import { runInterestConfirmations } from '../common/match/pool';
 import { checkReminders } from '../common/notification';
 import { cleanupSecrets } from '../common/secret';
-import anonymiseAttendanceLog from './periodic/anonymise-attendance-log';
 import dropOldNotificationContexts from './periodic/drop-old-notification-contexts';
 import flagInactiveConversationsAsReadonly from './periodic/flag-old-conversations';
 import redactInactiveAccounts from './periodic/redact-inactive-accounts';
@@ -13,12 +12,13 @@ import { postStatisticsToSlack } from './slack-statistics';
 import notificationsEndedYesterday from './periodic/notification-courses-ended-yesterday';
 import processExpiredCoC from './periodic/process-expired-coc';
 import { assignOriginalAchievement } from './manual/assign_original_achievement';
+import { freeUnusedZoomLicenses } from '../common/zoom/license';
+import { syncOldMatchLecturesWithZoom } from './manual/sync_old_match_lectures_with_zoom';
 
 export const allJobs = {
     cleanupSecrets,
     dropOldNotificationContexts,
     runInterestConfirmations,
-    anonymiseAttendanceLog,
     syncToWebflow,
     postStatisticsToSlack,
     redactInactiveAccounts,
@@ -29,8 +29,10 @@ export const allJobs = {
     checkReminders,
     deleteUnreachableAchievements,
     processExpiredCoC,
+    freeUnusedZoomLicenses,
 
     assignOriginalAchievement,
+    syncOldMatchLecturesWithZoom,
 
     // For Integration Tests only:
     NOTHING_DO_NOT_USE: async () => {
@@ -52,7 +54,6 @@ export const regularJobs: ScheduledJob[] = [
     // every 10 minutes during the day (to distribute load and send out notifications faster)
     { cronTime: '00 */10 * * * *', name: 'checkReminders' },
     // each night - database cleanups
-    { cronTime: '00 00 05 * * *', name: 'anonymiseAttendanceLog' },
     { cronTime: '00 00 04 * * *', name: 'cleanupSecrets' },
     { cronTime: '00 00 01 * * *', name: 'dropOldNotificationContexts' },
     // Account redaction
@@ -69,4 +70,6 @@ export const regularJobs: ScheduledJob[] = [
     { cronTime: '00 00 10 * * *', name: 'notificationsEndedYesterday' },
     // Every six hours look for unreachable achievements and delete them
     { cronTime: '00 00 */6 * * *', name: 'deleteUnreachableAchievements' },
+    // Every night, free Zoom licenses that are not needed anymore
+    { cronTime: '00 00 03 * * *', name: 'freeUnusedZoomLicenses' },
 ];

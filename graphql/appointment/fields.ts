@@ -1,6 +1,6 @@
 import { AuthorizedDeferred, Role, hasAccess } from '../authorizations';
 import { Arg, Authorized, Ctx, Field, FieldResolver, Int, ObjectType, Query, Resolver, Root } from 'type-graphql';
-import { Lecture as Appointment, Match, Subcourse } from '../generated';
+import { Lecture as Appointment, Match, Subcourse, Lecture_feedback as LectureFeedback } from '../generated';
 import { GraphQLContext } from '../context';
 import { getSessionStudent, getUserForSession, isElevated, isSessionStudent } from '../authentication';
 import { Deprecated, getMatch, getSubcourse } from '../util';
@@ -16,6 +16,7 @@ import { getDisplayName } from '../../common/appointment/util';
 import { getCalendlyInviteeEvent } from '../../common/calendly';
 import { ZoomError } from '../../common/util/error';
 import { normalizeLastName } from '../../common/pupil';
+import { normalizeStudentLastName } from '../../common/student';
 
 const logger = getLogger('Appointment Fields');
 
@@ -131,18 +132,26 @@ export class ExtendedFieldsLectureResolver {
     @FieldResolver((returns) => [Organizer])
     @Authorized(Role.USER, Role.ADMIN)
     @LimitEstimated(5)
-    async organizers(@Root() appointment: Appointment, @Arg('take', (type) => Int) take: number, @Arg('skip', (type) => Int) skip: number) {
-        return (await getUsers(appointment.organizerIds.slice(skip, skip + take) as UserID[])).map(({ email, ...rest }) => ({ ...rest }));
+    async organizers(
+        @Ctx() context: GraphQLContext,
+        @Root() appointment: Appointment,
+        @Arg('take', (type) => Int) take: number,
+        @Arg('skip', (type) => Int) skip: number
+    ) {
+        return (await getUsers(appointment.organizerIds.slice(skip, skip + take) as UserID[])).map(({ email, lastname, ...rest }) => ({
+            ...rest,
+            lastname: rest.studentId ? normalizeStudentLastName({ id: rest.studentId, lastname }, context) : lastname,
+        }));
     }
 
     @FieldResolver((returns) => Int)
     @Authorized(Role.USER, Role.ADMIN)
     async position(@Ctx() ctx: GraphQLContext, @Root() appointment: Appointment): Promise<number> {
         if (appointment.subcourseId) {
-            return (await getSubcoursePositions(ctx, appointment.subcourseId)).indexOf(appointment.id);
+            return (await getSubcoursePositions(ctx, appointment.subcourseId)).indexOf(appointment.id) + 1;
         }
         if (appointment.matchId) {
-            return (await getMatchPositions(ctx, appointment.matchId)).indexOf(appointment.id);
+            return (await getMatchPositions(ctx, appointment.matchId)).indexOf(appointment.id) + 1;
         }
         if (appointment.pupilScreeningId || appointment.instructorScreeningId || appointment.tutorScreeningId) {
             return 1;
@@ -263,6 +272,19 @@ export class ExtendedFieldsLectureResolver {
             cancelUrl: inviteeEvent.cancel_url ?? null,
             rescheduleUrl: inviteeEvent.reschedule_url ?? null,
         };
+    }
+
+    @FieldResolver((returns) => LectureFeedback, { nullable: true })
+    @Authorized(Role.OWNER, Role.APPOINTMENT_PARTICIPANT, Role.ADMIN)
+    async myFeedback(@Ctx() context: GraphQLContext, @Root() appointment: Appointment) {
+        const user = await getUserForSession(context.sessionToken);
+        const feedback = await prisma.lecture_feedback.findFirst({
+            where: {
+                lectureId: appointment.id,
+                userId: user.userID,
+            },
+        });
+        return feedback;
     }
 }
 

@@ -38,8 +38,8 @@ import { NotificationPreferences } from '../types/preferences';
 import { getLogger } from '../../common/logger/logger';
 import { createRemissionRequestPDF } from '../../common/remission-request';
 import { addFile, getFileURL } from '../files';
-import { validateEmail, ValidateEmail } from '../validators';
-import { screening_jobstatus_enum } from '../../graphql/generated';
+import { validateEmail, ValidateEmail, ValidateName, validateName } from '../validators';
+import { internship_status_enum, screening_jobstatus_enum } from '../../graphql/generated';
 import { createZoomUser, deleteZoomUser } from '../../common/zoom/user';
 import { GraphQLJSON } from 'graphql-scalars';
 import { BecomeTutorInput, RegisterStudentInput } from '../types/userInputs';
@@ -90,6 +90,18 @@ class ScreeningUpdateInput {
     skipCoC?: boolean;
 }
 
+@InputType()
+class InternshipCreateInput {
+    @Field((_type) => Date, { nullable: false })
+    startDate: Date;
+
+    @Field((_type) => Date, { nullable: true })
+    endDate?: Date | undefined;
+
+    @Field((_type) => internship_status_enum, { nullable: true })
+    status?: internship_status_enum | undefined;
+}
+
 @ObjectType()
 class StudentRegisterPlusManyOutput {
     @Field((_type) => String, { nullable: true })
@@ -126,9 +138,11 @@ class StudentRegisterPlusManyInput {
 @InputType()
 export class StudentUpdateInput {
     @Field((type) => String, { nullable: true })
+    @ValidateName()
     firstname?: string;
 
     @Field((type) => String, { nullable: true })
+    @ValidateName({ allowEmpty: true })
     lastname?: string;
 
     @Field((type) => String, { nullable: true })
@@ -192,6 +206,12 @@ export class StudentUpdateInput {
 
     @Field((type) => Number, { nullable: true })
     cooperationId?: number;
+
+    @Field((type) => Number, { nullable: true })
+    maxParallelMatches?: number;
+
+    @Field((type) => Number, { nullable: true })
+    furtherTrainingsAttendedCount?: number;
 }
 
 const logger = getLogger('Student Mutations');
@@ -225,6 +245,8 @@ export async function updateStudent(
         formalEducation,
         specialTeachingExperience,
         cooperationId,
+        maxParallelMatches,
+        furtherTrainingsAttendedCount,
     } = update;
 
     if (email != undefined && !isElevated(context)) {
@@ -247,8 +269,15 @@ export async function updateStudent(
         throw new PrerequisiteError('descriptionForScreening may only be changed by elevated users');
     }
 
-    if (cooperationId !== undefined && !isElevated(context)) {
+    if (cooperationId != undefined && !isElevated(context)) {
         throw new PrerequisiteError('cooperationId may only be changed by elevated users');
+    }
+
+    if (maxParallelMatches != undefined && !isElevated(context)) {
+        throw new PrerequisiteError('maxParallelMatches may only be changed by elevated users');
+    }
+    if (furtherTrainingsAttendedCount != undefined && !isElevated(context)) {
+        throw new PrerequisiteError('furtherTrainingsAttendedCount may only be changed by elevated users');
     }
 
     // Elevated user is removing a student from the cooperation list
@@ -262,11 +291,10 @@ export async function updateStudent(
     }
 
     const computedState = (state === student_state_enum.other || !state) && zipCode ? getStateFromZip(Number(zipCode)) : state;
-
     const res = await prismaInstance.student.update({
         data: {
-            firstname: ensureNoNull(firstname),
-            lastname: ensureNoNull(lastname),
+            firstname: ensureNoNull(validateName(firstname)),
+            lastname: ensureNoNull(validateName(lastname, { allowEmpty: true })),
             email: ensureNoNull(email),
             subjects: subjects ? JSON.stringify(subjects.map(toStudentSubjectDatabaseFormat)) : undefined,
             registrationSource: ensureNoNull(registrationSource),
@@ -283,10 +311,12 @@ export async function updateStudent(
             descriptionForMatch,
             descriptionForScreening,
             calendarPreferences: ensureNoNull(calendarPreferences as Record<string, any>),
-            jobStatus: ensureNoNull(jobStatus),
-            formalEducation: ensureNoNull(formalEducation),
+            jobStatus: jobStatus,
+            formalEducation: formalEducation,
             specialTeachingExperience: ensureNoNull(specialTeachingExperience),
-            cooperationID: ensureNoNull(cooperationId),
+            cooperationID: cooperationId,
+            maxParallelMatches: maxParallelMatches,
+            furtherTrainingsAttendedCount: furtherTrainingsAttendedCount,
         },
         where: { id: student.id },
     });
@@ -589,6 +619,42 @@ export class MutateStudentResolver {
     async studentRequireOnboarding(@Ctx() context: GraphQLContext, @Arg('studentId') studentId: number) {
         const student = await getStudent(studentId);
         await requireStudentOnboarding(student.id);
+        return true;
+    }
+
+    @Mutation(() => Boolean)
+    @Authorized(Role.STUDENT_SCREENER, Role.ADMIN)
+    async studentCreateInternship(@Ctx() context: GraphQLContext, @Arg('studentId') studentId: number, @Arg('data') data: InternshipCreateInput) {
+        const student = await getStudent(studentId);
+        await prisma.internship.create({
+            data: {
+                startDate: data.startDate,
+                endDate: data.endDate,
+                status: data.status,
+                studentId: student.id,
+            },
+        });
+        return true;
+    }
+
+    @Mutation(() => Boolean)
+    @Authorized(Role.STUDENT_SCREENER, Role.ADMIN)
+    async studentUpdateInternship(@Ctx() context: GraphQLContext, @Arg('internshipId') internshipId: number, @Arg('data') data: InternshipCreateInput) {
+        const internship = await prisma.internship.findUnique({ where: { id: internshipId } });
+        if (!internship) {
+            throw new Error('Internship not found');
+        }
+        await prisma.internship.update({
+            where: {
+                id: internshipId,
+            },
+            data: {
+                startDate: data.startDate,
+                endDate: data.endDate,
+                status: data.status,
+                studentId: internship.studentId,
+            },
+        });
         return true;
     }
 }

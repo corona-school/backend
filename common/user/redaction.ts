@@ -150,5 +150,18 @@ export default async function redactUsers(persons: { pupils: Pupil[]; students: 
         },
     });
 
+    // remove admin user flags of users who are to be redacted, as their metadata might contain personal data (e.g. chat messages)
+    await prisma.admin_user_flag.deleteMany({
+        where: {
+            userId: {
+                in: [
+                    ...persons.pupils.map((p) => userForPupil(p).userID),
+                    ...persons.students.map((s) => userForStudent(s).userID),
+                    ...persons.screener.map((s) => `screener/${s.id}`),
+                ],
+            },
+        },
+    });
+
     logger.info(`Redacted ${redactedPupilsCount} pupils, ${redactedStudentsCount} students, ${redactedScreenersCount} screeners.`);
 }
