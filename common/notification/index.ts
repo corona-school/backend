@@ -75,10 +75,10 @@ export const getUserNotificationPreferences = async (user: User, includeAlwaysEn
     return mergeNotificationPreferences(notificationPreferences, includeAlwaysEnabledPreferences);
 };
 
-// Whether a notification of the given type will reach the user via email or push
-export const receivesNotificationType = (storedPreferences: Prisma.JsonValue | null, type: string) => {
+// Whether the user's preferences allow notifications of the given type via the given channel (in-app is always allowed)
+export const receivesNotificationType = (storedPreferences: Prisma.JsonValue | null, type: string, channel: 'email' | 'push') => {
     const channels = mergeNotificationPreferences(storedPreferences, true)[type];
-    return !!channels && (channels.email || channels.push);
+    return !!channels?.[channel];
 };
 
 const getNotificationChannelPreferences = async (user: User, concreteNotification: ConcreteNotification): Promise<Channels> => {

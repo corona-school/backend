@@ -278,10 +278,10 @@ export class UserFieldsResolver {
         @Arg('notificationType', {
             nullable: true,
             description:
-                'If set, only users that can receive this type of notification via email or push are returned. ' +
-                `For marketing types (${MARKETING_NOTIFICATION_TYPES.join(
-                    ', '
-                )}), only users who logged in within the last ${MARKETING_MAX_INACTIVITY_MONTHS} months`,
+                'For email campaigns: only users that receive this type of notification via email are returned. ' +
+                `For marketing types (${MARKETING_NOTIFICATION_TYPES.join(', ')}), ` +
+                `only users who logged in within the last ${MARKETING_MAX_INACTIVITY_MONTHS} months. ` +
+                'Leave empty for in-app campaigns, as in-app notifications are shown regardless of preferences',
         })
         notificationType?: string,
         @Arg('pupilQuery', { nullable: true }) pupilQuery?: PupilWhereInput,
@@ -293,17 +293,17 @@ export class UserFieldsResolver {
         }
 
         const result: User[] = [];
-        // Marketing campaigns only go to users who logged in recently
-        const isMarketing = !!notificationType && MARKETING_NOTIFICATION_TYPES.includes(notificationType);
+        // Marketing emails only go to users who logged in recently
+        const onlyRecentlyActive = !!notificationType && MARKETING_NOTIFICATION_TYPES.includes(notificationType);
         const activeSince = moment().subtract(MARKETING_MAX_INACTIVITY_MONTHS, 'months').toDate();
-        const receivesNotification = (user: { notificationPreferences: Prisma.JsonValue; lastLogin: Date | null }) => {
+        const receivesEmail = (user: { notificationPreferences: Prisma.JsonValue; lastLogin: Date | null }) => {
             if (!notificationType) {
                 return true;
             }
-            if (isMarketing && !(user.lastLogin && user.lastLogin >= activeSince)) {
+            if (onlyRecentlyActive && !(user.lastLogin && user.lastLogin >= activeSince)) {
                 return false;
             }
-            return receivesNotificationType(user.notificationPreferences, notificationType);
+            return receivesNotificationType(user.notificationPreferences, notificationType, 'email');
         };
 
         if (pupilQuery) {
@@ -335,7 +335,7 @@ export class UserFieldsResolver {
                     ],
                 },
             });
-            result.push(...pupils.filter(receivesNotification).map(userForPupil));
+            result.push(...pupils.filter(receivesEmail).map(userForPupil));
         }
 
         if (studentQuery) {
@@ -356,7 +356,7 @@ export class UserFieldsResolver {
                     ],
                 },
             });
-            result.push(...students.filter(receivesNotification).map(userForStudent));
+            result.push(...students.filter(receivesEmail).map(userForStudent));
         }
 
         return result;
