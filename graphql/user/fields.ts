@@ -47,13 +47,13 @@ export class UserContact implements UserContactType {
     firstname: string;
     @Field()
     lastname: string;
-    @Field()
+    // Not exposed in the schema: contacts must not see each others E-mail-addresses
     email: string;
 }
 
 @ObjectType()
 export class Contact {
-    @Field((_type) => UserType)
+    @Field((_type) => UserContact)
     user: UserContact;
     @Field((_type) => [String])
     contactReasons: string[];

@@ -8,6 +8,7 @@ import { ChatType, InvalidSignatureError, getChatType, getNotificationContext, v
 import { createHmac } from 'crypto';
 import { prisma } from '../../../common/prisma';
 import { sendToSlack, SLACK_CHANNEL } from '../../../common/slack';
+import { AdminUserFlagType } from '../../../common/user/admin_user_flag';
 
 const logger = getLogger('ChatNotification');
 
@@ -107,10 +108,12 @@ async function handleMessageSentEvent(req: WithRawBody<Request>, res: Response):
                         userId: senderUserId,
                         flag: messageFlag,
                         metadata: { message: message.text, flaggedWords, conversation: { id: conversation.id, match, subcourse } },
+                        // Created automatically by the system
+                        createdBy: null,
                     },
                 });
                 const userTypeLabel = `${userType === 'student' ? 'HuH' : 'SuS'}`;
-                const flagLabel = `${messageFlag === 'CHAT_ATTEMPT_PLATFORM_CHANGE' ? 'Platform-Wechsel' : 'Obszönität'}`;
+                const flagLabel = `${messageFlag === AdminUserFlagType.CHAT_ATTEMPT_PLATFORM_CHANGE ? 'Platform-Wechsel' : 'Obszönität'}`;
                 const chatLink = `https://talkjs.com/dashboard/app/${process.env.TALKJS_APP_ID}/activity/conversations/${conversation.id}`;
                 const user = await getUser(senderUserId);
                 await sendToSlack(SLACK_CHANNEL.AngSupport, {
@@ -120,7 +123,7 @@ async function handleMessageSentEvent(req: WithRawBody<Request>, res: Response):
                             text: `# Flag: ${flagLabel}?\n\n**Sender (${userTypeLabel}):** ${
                                 user.email
                             }.\n\n**Chat:** [zum Chat](${chatLink}) \n\n**Nachricht:**\n\n>${message.text}${
-                                messageFlag === 'CHAT_OBSCENITY' ? `\n\n**Geflaggte Wörter:**\n\n>${flaggedWords.join(', ')}` : ''
+                                messageFlag === AdminUserFlagType.CHAT_OBSCENITY ? `\n\n**Geflaggte Wörter:**\n\n>${flaggedWords.join(', ')}` : ''
                             }`,
                         },
                     ],

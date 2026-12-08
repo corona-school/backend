@@ -3,14 +3,17 @@ import { Admin_user_flag as AdminUserFlag } from '../generated';
 import { Role } from '../authorizations';
 import { GraphQLJSON } from 'graphql-scalars';
 import { prisma } from '../../common/prisma';
+import { GraphQLContext } from '../context';
+import { AdminUserFlagType } from '../../common/user/admin_user_flag';
+import '../types/enums';
 
 @InputType()
-class AdminUserFlagCreateInput implements Partial<AdminUserFlag> {
+class AdminUserFlagCreateInput {
     @Field()
     userId: string;
 
-    @Field()
-    flag: string;
+    @Field((type) => AdminUserFlagType)
+    flag: AdminUserFlagType;
 
     @Field(() => GraphQLJSON, { nullable: true })
     metadata?: any;
@@ -20,12 +23,13 @@ class AdminUserFlagCreateInput implements Partial<AdminUserFlag> {
 export class AdminUserFlagMutationsResolver {
     @Mutation((returns) => AdminUserFlag)
     @Authorized(Role.ADMIN, Role.TRUSTED_SCREENER)
-    async adminUserFlagCreate(@Arg('data') data: AdminUserFlagCreateInput) {
+    async adminUserFlagCreate(@Ctx() context: GraphQLContext, @Arg('data') data: AdminUserFlagCreateInput) {
         return await prisma.admin_user_flag.create({
             data: {
                 userId: data.userId,
                 flag: data.flag,
                 metadata: data.metadata,
+                createdBy: context.user.userID,
             },
         });
     }

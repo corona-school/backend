@@ -8,6 +8,7 @@ import { cleanupUnconfirmed, InterestConfirmationStatus, requestInterestConfirma
 import { userSearch } from '../user/search';
 import { addPupilScreening } from '../pupil/screening';
 import assert from 'assert';
+import { AdminUserFlagType } from '../user/admin_user_flag';
 import { computeMatchings, getMatchExclusions, MatchOffer, MatchRequest, pupilsToRequests, studentsToOffers } from './matching';
 
 const logger = getLogger('MatchingPool');
@@ -39,9 +40,37 @@ export interface MatchPool {
     // Otherwise this can be done manually via GraphQL
     readonly autoInviteForInterestConfirmation?: boolean;
     readonly autoInviteForScreening?: boolean;
+
+    // Users with any of these flags are excluded from the pool
+    readonly excludeAdminUserFlags?: readonly AdminUserFlagType[];
+    // Only users with any of these flags are part of the pool
+    readonly requireAdminUserFlags?: readonly AdminUserFlagType[];
 }
 
 /* ---------------- UTILS ------------------------------------- */
+
+async function adminFlaggedIds(flags: readonly AdminUserFlagType[], type: 'pupil' | 'student') {
+    const rows = await prisma.admin_user_flag.findMany({
+        where: { flag: { in: [...flags] }, userId: { startsWith: `${type}/` } },
+        select: { userId: true },
+    });
+
+    return [...new Set(rows.map((it) => Number(it.userId.split('/')[1])))];
+}
+
+async function adminFlagIdFilter(pool: MatchPool, type: 'pupil' | 'student') {
+    const idFilter: { in?: number[]; notIn?: number[] } = {};
+
+    if (pool.excludeAdminUserFlags?.length) {
+        idFilter.notIn = await adminFlaggedIds(pool.excludeAdminUserFlags, type);
+    }
+
+    if (pool.requireAdminUserFlags?.length) {
+        idFilter.in = await adminFlaggedIds(pool.requireAdminUserFlags, type);
+    }
+
+    return Object.keys(idFilter).length > 0 ? { id: idFilter } : {};
+}
 
 const getViableUsers = (toggles: string[]) => {
     const viableUsers: Prisma.studentWhereInput & Prisma.pupilWhereInput = {
@@ -61,8 +90,17 @@ const getViableUsers = (toggles: string[]) => {
     return viableUsers;
 };
 
+// The users of a pool: viable users, matching the pool's criteria and admin flag settings.
+async function studentsInPool(pool: MatchPool, toggles: Toggle[]): Promise<Prisma.studentWhereInput> {
+    return { AND: [getViableUsers(toggles), pool.studentsToMatch(toggles), await adminFlagIdFilter(pool, 'student')] };
+}
+
+async function pupilsInPool(pool: MatchPool, toggles: Toggle[]): Promise<Prisma.pupilWhereInput> {
+    return { AND: [getViableUsers(toggles), pool.pupilsToMatch(toggles), await adminFlagIdFilter(pool, 'pupil')] };
+}
+
 export async function getStudents(pool: MatchPool, toggles: Toggle[], take?: number, skip?: number, search?: string) {
-    const where = { ...getViableUsers(toggles), ...pool.studentsToMatch(toggles) };
+    const where = await studentsInPool(pool, toggles);
 
     return await prisma.student.findMany({
         where: { AND: [where, userSearch(search)] },
@@ -73,7 +111,7 @@ export async function getStudents(pool: MatchPool, toggles: Toggle[], take?: num
 }
 
 export async function getPupils(pool: MatchPool, toggles: Toggle[], take?: number, skip?: number, search?: string) {
-    const where = { ...getViableUsers(toggles), ...pool.pupilsToMatch(toggles) };
+    const where = await pupilsInPool(pool, toggles);
 
     return await prisma.pupil.findMany({
         where: { AND: [where, userSearch(search)] },
@@ -94,7 +132,7 @@ export async function getPupils(pool: MatchPool, toggles: Toggle[], take?: numbe
 
 export async function getStudentCount(pool: MatchPool, toggles: Toggle[]) {
     return await prisma.student.count({
-        where: { ...getViableUsers(toggles), ...pool.studentsToMatch(toggles) },
+        where: await studentsInPool(pool, toggles),
     });
 }
 
@@ -102,14 +140,14 @@ export async function getStudentOfferCount(pool: MatchPool, toggles: Toggle[]) {
     return (
         await prisma.student.aggregate({
             _sum: { openMatchRequestCount: true },
-            where: { ...getViableUsers(toggles), ...pool.studentsToMatch(toggles) },
+            where: await studentsInPool(pool, toggles),
         })
     )._sum.openMatchRequestCount;
 }
 
 export async function getPupilCount(pool: MatchPool, toggles: Toggle[]) {
     return await prisma.pupil.count({
-        where: { ...getViableUsers(toggles), ...pool.pupilsToMatch(toggles) },
+        where: await pupilsInPool(pool, toggles),
     });
 }
 
@@ -117,7 +155,7 @@ export async function getPupilDemandCount(pool: MatchPool, toggles: Toggle[]) {
     return (
         await prisma.pupil.aggregate({
             _sum: { openMatchRequestCount: true },
-            where: { ...getViableUsers(toggles), ...pool.pupilsToMatch(toggles) },
+            where: await pupilsInPool(pool, toggles),
         })
     )._sum.openMatchRequestCount;
 }
@@ -213,6 +251,8 @@ const _pools = [
     {
         name: 'lern-fair-now',
         autoInviteForScreening: false,
+        // Admins put users on hold with this flag to double check them before they are matched
+        excludeAdminUserFlags: [AdminUserFlagType.MATCHING_ON_HOLD],
         toggles: [...INTEREST_CONFIRMATION_TOGGLES, ...PUPIL_SCREENING_TOGGLES],
 
         pupilsToMatch: (toggles: (InterestConfirmationToggle | PupilScreeningToggle)[]): Prisma.pupilWhereInput => {
