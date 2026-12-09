@@ -3,7 +3,9 @@ import { Screener } from '../generated';
 import { Arg, Authorized, Ctx, Field, InputType, Mutation, Resolver } from 'type-graphql';
 import { prisma } from '../../common/prisma';
 import { createToken } from '../../common/secret';
-import { getUser, userForScreener } from '../../common/user';
+import { ADMIN_USERID, getUser, userForScreener } from '../../common/user';
+import { deleteSessionsForUser } from '../../common/user/session';
+import { ForbiddenError } from 'apollo-server-express';
 import { getLogger } from '../../common/logger/logger';
 import { getScreener } from '../util';
 import { ValidateEmail } from '../validators';
@@ -92,6 +94,26 @@ export class MutateScreenerResolver {
             },
         });
         log.info(`Screener(${screener.id}) was ${trusted ? `trusted` : `untrusted`} by an admin`);
+
+        return true;
+    }
+
+    @Mutation((returns) => Boolean)
+    @Authorized(Role.ADMIN)
+    async screenerSetAdmin(@Ctx() context: GraphQLContext, @Arg('screenerId') screenerId: number, @Arg('isAdmin') isAdmin: boolean) {
+        // Only the Retool admin can grant admin rights, so that screener admins cannot escalate privileges of others
+        if (context.user.userID !== ADMIN_USERID) {
+            throw new ForbiddenError('Only the technical admin can grant or revoke admin rights');
+        }
+
+        const screener = await getScreener(screenerId);
+        await prisma.screener.update({
+            where: { id: screener.id },
+            data: { is_admin: isAdmin },
+        });
+        // Roles are persisted in the session, so the screener needs to log in again for the change to take effect
+        await deleteSessionsForUser(userForScreener(screener));
+        log.info(`Screener(${screener.id}) was ${isAdmin ? 'granted' : 'revoked'} admin rights`);
 
         return true;
     }
