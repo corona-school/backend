@@ -115,7 +115,8 @@ type SubcourseListEntry = { id: number; subject: string | null };
 
 @ObjectType()
 class SubcourseList {
-    // All subcourses matching the filters except `subjects` (needed for subjectCounts), newest first
+    // All subcourses matching the filters except `subjects` (needed for subjectCounts),
+    // ordered by their next lecture, followed by those without upcoming lectures (most recently updated first)
     entries: SubcourseListEntry[];
     subjects?: course_subject_enum[];
 }
@@ -287,9 +288,18 @@ export class ExtendedFieldsSubcourseResolver {
                 course: {
                     select: { subject: true },
                 },
+                lecture: {
+                    where: { isCanceled: false, start: { gte: new Date() } },
+                    select: { start: true },
+                    orderBy: { start: 'asc' },
+                    take: 1,
+                },
             },
             orderBy: { updatedAt: 'desc' },
         });
+
+        const nextLectureStart = (subcourse: (typeof subcourses)[number]) => subcourse.lecture[0]?.start.getTime() ?? Infinity;
+        subcourses.sort((a, b) => nextLectureStart(a) - nextLectureStart(b));
 
         return {
             entries: subcourses.map((subcourse) => ({
