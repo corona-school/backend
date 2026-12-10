@@ -84,3 +84,35 @@ export function validateEmail(email?: string) {
 //   email: string;
 
 export const ValidateEmail = CreateValidate<undefined, string>(validateEmail);
+
+// ---------- Name -----------------------------
+
+interface ValidateNameOptions {
+    allowEmpty?: boolean;
+}
+
+// Trims the name and (unless allowEmpty is set) rejects names that are empty or only consist of whitespace.
+// undefined and null are passed through, so that optional fields in updates keep working
+export function validateName<T extends string | null | undefined>(name: T, options?: ValidateNameOptions): T {
+    if (name === undefined || name === null) {
+        return name;
+    }
+
+    const trimmed = name.trim();
+    if (!trimmed && !options?.allowEmpty) {
+        throw new UserInputError(`Invalid value: Name must not be empty`);
+    }
+
+    return trimmed as T;
+}
+
+// Usage:
+//   @Field(type => String)
+//   @ValidateName()
+//   firstname: string;
+//
+//   @Field(type => String)
+//   @ValidateName({ allowEmpty: true })
+//   lastname: string;
+
+export const ValidateName = CreateValidate<ValidateNameOptions, string>(validateName);

@@ -10,6 +10,7 @@ import {
     Course,
     StudentWhereInput,
     Internship,
+    Instant_certificate_manual_entry as InstantCertificateManualEntry,
 } from '../generated';
 import { Arg, Authorized, Ctx, Field, FieldResolver, Int, ObjectType, Query, Resolver, Root } from 'type-graphql';
 import { prisma } from '../../common/prisma';
@@ -38,6 +39,7 @@ import { getPupils, pools } from '../../common/match/pool';
 import { gradeAsInt } from '../../common/util/gradestrings';
 import { testStudentSubjectsHistory } from '../../utils/test-data';
 import { isDev } from '../../common/util/environment';
+import { normalizeStudentLastName } from '../../common/student';
 
 @ObjectType()
 export class AppointmentStats {
@@ -81,12 +83,19 @@ export class ExtendFieldsStudentResolver {
             query.id = { not: { equals: context.user.studentId } };
         }
 
-        return await prisma.student.findMany({
+        const instructors = await prisma.student.findMany({
             where: { AND: [query, strictUserSearch(search)] },
             take,
             skip,
             select: { firstname: true, lastname: true, aboutMe: true, id: true },
         });
+        return instructors.map((it) => ({ ...it, lastname: normalizeStudentLastName(it, context) }));
+    }
+
+    @FieldResolver((type) => String)
+    @Authorized(Role.UNAUTHENTICATED)
+    lastname(@Root() student: Required<Student>, @Ctx() context: GraphQLContext) {
+        return normalizeStudentLastName(student, context);
     }
 
     @FieldResolver((type) => UserType)
@@ -320,6 +329,14 @@ export class ExtendFieldsStudentResolver {
         return await prisma.admin_user_flag.findMany({ where: { userId: userForStudent(student).userID } });
     }
 
+    @FieldResolver((returns) => [InstantCertificateManualEntry], {
+        description: 'Entries for activity outside of the platform, added by admins to the instant certificates',
+    })
+    @Authorized(Role.ADMIN)
+    async instantCertificateManualEntries(@Root() student: Required<Student>) {
+        return await prisma.instant_certificate_manual_entry.findMany({ where: { studentId: student.id }, orderBy: { createdAt: 'desc' } });
+    }
+
     @FieldResolver((returns) => Internship, { nullable: true })
     @Authorized(Role.ADMIN, Role.TRUSTED_SCREENER, Role.STUDENT_SCREENER)
     async internship(@Root() student: Required<Student>) {
@@ -401,17 +418,17 @@ export class ExtendFieldsStudentResolver {
             )
 
             SELECT
-                h.subject_name,
+                COALESCE(c.subject_name, h.subject_name) AS subject_name,
                 COALESCE(c.mandatory_count, 0)::INT AS mandatory_count,
                 COALESCE(c.grades, ARRAY[]::VARCHAR[]) AS grades,
-                h.historical_matches::INT AS historical_matches
-            FROM historical_demand h
-            LEFT JOIN current_demand c
+                COALESCE(h.historical_matches, 0)::INT AS historical_matches
+            FROM current_demand c
+            FULL OUTER JOIN historical_demand h
                 ON c.subject_name = h.subject_name
             ORDER BY
                 (COALESCE(c.mandatory_count, 0) = 0),
-                c.mandatory_count DESC,
-                h.historical_matches DESC;
+                COALESCE(c.mandatory_count, 0) DESC,
+                COALESCE(h.historical_matches, 0) DESC;
         `) as { subject_name: string; mandatory_count: number; grades: string[]; historical_matches: number }[];
         }
 

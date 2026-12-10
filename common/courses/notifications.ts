@@ -3,7 +3,7 @@ import { getLogger } from '../logger/logger';
 import * as Notification from '../../common/notification';
 import { userForPupil } from '../user';
 import * as Prisma from '@prisma/client';
-import { getFirstLecture } from './lectures';
+import { getFirstLecture, getNextLecture } from './lectures';
 import { parseSubjectString } from '../util/subjectsutils';
 import { getCourseCapacity, getCourseImageURL, getGradeRangeLabel } from './util';
 import { getCourse } from '../../graphql/util';
@@ -15,34 +15,26 @@ import { NotAllowedError } from '../util/error';
 
 const logger = getLogger('Course Notification');
 
-export async function sendSubcourseCancelNotifications(course: Prisma.course, subcourse: Prisma.subcourse) {
-    const lectures = await prisma.lecture.findMany({ where: { subcourseId: subcourse.id } });
-    if (lectures.length == 0) {
-        logger.info('No lectures found: no cancellation mails sent for subcourse ' + subcourse.id + ' of course ' + course.name);
-        return;
-    }
-
-    // Find first lecture, subcourse lectures are eagerly loaded
-    let firstLecture = lectures[0].start;
-    for (let i = 1; i < lectures.length; i++) {
-        if (lectures[i].start < firstLecture) {
-            firstLecture = lectures[i].start;
-        }
-    }
-
+export async function sendSubcourseCancelNotifications(
+    course: Prisma.course,
+    subcourse: Prisma.subcourse,
+    context: Awaited<ReturnType<typeof getNotificationContextForSubcourse>>
+) {
     const participants = await prisma.subcourse_participants_pupil.findMany({ where: { subcourseId: subcourse.id }, select: { pupil: true } });
     // Send mail or this lecture to each participant
     logger.info('Sending cancellation mails for subcourse ' + subcourse.id + ' of course ' + course.name + ' to ' + participants.length + ' participants');
     for (const participant of participants) {
         await Notification.actionTaken(userForPupil(participant.pupil), 'participant_course_cancelled', {
             uniqueId: `${subcourse.id}`,
-            ...(await getNotificationContextForSubcourse(course, subcourse)),
+            ...context,
         });
     }
 }
 
 export async function getNotificationContextForSubcourse(course: { name: string; description: string; imageKey: string }, subcourse: Prisma.subcourse) {
-    const { start } = await getFirstLecture(subcourse);
+    // Users joining a course that already started should see the next lecture, not one in the past.
+    // Once all lectures are over (e.g. for notifications after the course ended), the first one is shown
+    const { start } = (await getNextLecture(subcourse)) ?? (await getFirstLecture(subcourse));
 
     const date = start.toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin', day: 'numeric', month: 'long', year: 'numeric' });
     const day = start.toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin', weekday: 'long' });

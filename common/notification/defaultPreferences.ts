@@ -41,6 +41,10 @@ export const DISABLED_NEWSLETTER: Preferences = {
     alternative: { email: false, push: false },
 };
 
+// Promotional notifications. Campaigns of these types only target users who logged in within MARKETING_MAX_INACTIVITY_MONTHS
+export const MARKETING_NOTIFICATION_TYPES: string[] = ['news', 'event', 'request', 'alternative', 'suggestion', 'survey', 'advice', 'call'];
+export const MARKETING_MAX_INACTIVITY_MONTHS = 12;
+
 // These are taken until the user changes their preferences in the settings
 export const DEFAULT_PREFERENCES: Preferences = {
     chat: { email: true, push: true },

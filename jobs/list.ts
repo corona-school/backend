@@ -12,6 +12,7 @@ import { postStatisticsToSlack } from './slack-statistics';
 import notificationsEndedYesterday from './periodic/notification-courses-ended-yesterday';
 import processExpiredCoC from './periodic/process-expired-coc';
 import { assignOriginalAchievement } from './manual/assign_original_achievement';
+import { freeUnusedZoomLicenses } from '../common/zoom/license';
 import { syncOldMatchLecturesWithZoom } from './manual/sync_old_match_lectures_with_zoom';
 
 export const allJobs = {
@@ -28,6 +29,7 @@ export const allJobs = {
     checkReminders,
     deleteUnreachableAchievements,
     processExpiredCoC,
+    freeUnusedZoomLicenses,
 
     assignOriginalAchievement,
     syncOldMatchLecturesWithZoom,
@@ -68,4 +70,6 @@ export const regularJobs: ScheduledJob[] = [
     { cronTime: '00 00 10 * * *', name: 'notificationsEndedYesterday' },
     // Every six hours look for unreachable achievements and delete them
     { cronTime: '00 00 */6 * * *', name: 'deleteUnreachableAchievements' },
+    // Every night, free Zoom licenses that are not needed anymore
+    { cronTime: '00 00 03 * * *', name: 'freeUnusedZoomLicenses' },
 ];

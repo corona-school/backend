@@ -29,7 +29,7 @@ import systemMessages from '../chat/localization';
 import { cancelAppointment } from '../appointment/cancel';
 import { User, userForStudent } from '../user';
 import { addGroupAppointmentsOrganizer, removeGroupAppointmentsOrganizer } from '../appointment/participants';
-import { sendPupilCoursePromotion, sendSubcourseCancelNotifications } from './notifications';
+import { getNotificationContextForSubcourse, sendPupilCoursePromotion, sendSubcourseCancelNotifications } from './notifications';
 import * as Notification from '../../common/notification';
 import { deleteAchievementsForSubcourse, deleteCourseAchievementsForStudents } from '../../common/achievement/delete';
 import { ValidationError } from 'apollo-server-express';
@@ -294,9 +294,14 @@ export async function cancelSubcourse(user: User, subcourse: Subcourse) {
         throw new Error(`Cannot cancel Subcourse(${subcourse.id}), reason: ${can.reason}`);
     }
 
-    await prisma.subcourse.update({ data: { cancelled: true }, where: { id: subcourse.id } });
     const course = await getCourse(subcourse.courseId);
-    const courseAppointments = await prisma.lecture.findMany({ where: { subcourseId: subcourse.id } });
+    // The context depends on the first non-cancelled lecture, so it has to be built before the appointments are cancelled
+    const hasLectures = (await prisma.lecture.count({ where: { subcourseId: subcourse.id, isCanceled: false } })) > 0;
+    const notificationContext = hasLectures ? await getNotificationContextForSubcourse(course, subcourse) : null;
+
+    await prisma.subcourse.update({ data: { cancelled: true }, where: { id: subcourse.id } });
+    // Past appointments already took place, so they are kept (e.g. for statistics, appointment history and feedback)
+    const courseAppointments = await prisma.lecture.findMany({ where: { subcourseId: subcourse.id, start: { gte: new Date() } } });
     for (const appointment of courseAppointments) {
         try {
             await cancelAppointment(user, appointment, /* silent */ true, /* force */ true);
@@ -304,7 +309,11 @@ export async function cancelSubcourse(user: User, subcourse: Subcourse) {
             logger.info(`Appointment(${appointment.id}) of Subcourse(${subcourse.id}) was already cancelled`);
         }
     }
-    await sendSubcourseCancelNotifications(course, subcourse);
+    if (notificationContext) {
+        await sendSubcourseCancelNotifications(course, subcourse, notificationContext);
+    } else {
+        logger.info(`No lectures found: no cancellation mails sent for Subcourse(${subcourse.id})`);
+    }
     logger.info(`Subcourse (${subcourse.id}) was cancelled`);
 
     await deleteAchievementsForSubcourse(subcourse.id);

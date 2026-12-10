@@ -504,6 +504,31 @@ model instant_certificate {
   totalMatchAppointmentsDuration Int      @default(0) // in minutes
   trainingDuration               Int      @default(0) // in minutes
   isInternship                   Boolean  @default(false)
+  // Sums of the manual entries (see instant_certificate_manual_entry), already included in the totals above
+  manualMatchDuration            Int      @default(0) // in minutes
+  manualHomeworkHelpDuration     Int      @default(0) // in minutes
+  manualMatchAppointmentsCount   Int      @default(0) // already included in matchAppointmentsCount
+}
+
+// Activity that was not tracked on the platform (e.g. tutoring outside of our appointment system or homeworkhelp mentors before we started tracking it), which admins add for students.
+// They are added as-is to every instant certificate the student creates, without custom rounding or bonus logic
+model instant_certificate_manual_entry {
+  id                Int                                   @id @default(autoincrement())
+  createdAt         DateTime                              @default(now()) @db.Timestamp(6)
+  studentId         Int
+  student           student                               @relation(fields: [studentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  type              instant_certificate_manual_entry_type
+  duration          Int // in minutes
+  // Number of appointments the entry corresponds to, only for type match
+  appointmentsCount Int                                   @default(0)
+  reason            String                                @db.VarChar
+  // UserID of the admin who added the entry
+  createdBy         String                                @db.VarChar
+}
+
+enum instant_certificate_manual_entry_type {
+  match
+  homework_help
 }
 
 model pupil {
@@ -784,16 +809,17 @@ model student {
   referredById String? @db.VarChar
 
   // Stores a structure like { weeklyAvailability: { monday: [{ from: 600 (minutes of the day), to: 660 }, ...], friday: [{ from: 780, to: 840 }], ... } }
-  calendarPreferences           Json?                       @db.Json
-  subcourse_mentors_student     subcourse_mentors_student[]
-  jobStatus                     student_jobstatus_enum?
-  formalEducation               String?
-  specialTeachingExperience     String[]                    @default([])
+  calendarPreferences              Json?                              @db.Json
+  subcourse_mentors_student        subcourse_mentors_student[]
+  jobStatus                        student_jobstatus_enum?
+  formalEducation                  String?
+  specialTeachingExperience        String[]                           @default([])
   // How many matches a student can have at the same time, if not set, then it's unrestricted
-  maxParallelMatches            Int?
+  maxParallelMatches               Int?
   // Used by screeners to document how many trainings a student has attended
-  furtherTrainingsAttendedCount Int?                        @default(0)
-  internship                    internship[]
+  furtherTrainingsAttendedCount    Int?                               @default(0)
+  internship                       internship[]
+  instant_certificate_manual_entry instant_certificate_manual_entry[]
 }
 
 model internship {
@@ -1016,8 +1042,11 @@ model admin_user_flag {
   userId    String   @db.VarChar
   createdAt DateTime @default(now()) @db.Timestamp(6)
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamp(6)
+  // One of AdminUserFlagType (common/user/admin_user_flag.ts), stored as string to avoid migrations for new flags
   flag      String   @db.VarChar
   metadata  Json?    @db.Json
+  // The user who created the flag, null if it was created automatically by the system
+  createdBy String?  @db.VarChar
 }
 
 model lecture_feedback {
@@ -1112,16 +1141,20 @@ enum pupil_languages_enum {
   Bosnisch
   Bulgarisch
   Chinesisch
+  Dari
   Deutsch
+  Deutsche_Geb_rdensprache @map("Deutsche Gebärdensprache")
   Englisch
   Estnisch
-  Franz_sisch       @map("Französisch")
+  Franz_sisch              @map("Französisch")
   Georgisch
   Griechisch
   Hausa
-  Hebr_isch         @map("Hebräisch")
+  Hebr_isch                @map("Hebräisch")
   Hindi
+  Igbo
   Italienisch
+  Japanisch
   Kasachisch
   Kroatisch
   Kurdisch
@@ -1129,25 +1162,28 @@ enum pupil_languages_enum {
   Litauisch
   Malayalam
   Mazedonisch
-  Niederl_ndisch    @map("Niederländisch")
+  Niederl_ndisch           @map("Niederländisch")
+  Paschtu
   Persisch
   Polnisch
   Portugiesisch
-  Rum_nisch         @map("Rumänisch")
+  Rum_nisch                @map("Rumänisch")
   Russisch
   Serbisch
   Slowakisch
   Somali
   Spanisch
+  S_dkoreanisch            @map("Südkoreanisch")
   Tadschikisch
-  Thail_ndisch      @map("Thailändisch")
+  Thail_ndisch             @map("Thailändisch")
   Tigrinya
   Tschechisch
-  T_rkisch          @map("Türkisch")
+  T_rkisch                 @map("Türkisch")
   Ukrainisch
   Ungarisch
   Urdu
   Vietnamesisch
+  Yoruba
 }
 
 enum pupil_learninggermansince_enum {
@@ -1272,16 +1308,20 @@ enum student_languages_enum {
   Bosnisch
   Bulgarisch
   Chinesisch
+  Dari
   Deutsch
+  Deutsche_Geb_rdensprache @map("Deutsche Gebärdensprache")
   Englisch
   Estnisch
-  Franz_sisch       @map("Französisch")
+  Franz_sisch              @map("Französisch")
   Georgisch
   Griechisch
   Hausa
-  Hebr_isch         @map("Hebräisch")
+  Hebr_isch                @map("Hebräisch")
   Hindi
+  Igbo
   Italienisch
+  Japanisch
   Kasachisch
   Kroatisch
   Kurdisch
@@ -1289,25 +1329,28 @@ enum student_languages_enum {
   Litauisch
   Malayalam
   Mazedonisch
-  Niederl_ndisch    @map("Niederländisch")
+  Niederl_ndisch           @map("Niederländisch")
+  Paschtu
   Persisch
   Polnisch
   Portugiesisch
-  Rum_nisch         @map("Rumänisch")
+  Rum_nisch                @map("Rumänisch")
   Russisch
   Serbisch
   Slowakisch
   Somali
   Spanisch
+  S_dkoreanisch            @map("Südkoreanisch")
   Tadschikisch
-  Thail_ndisch      @map("Thailändisch")
+  Thail_ndisch             @map("Thailändisch")
   Tigrinya
   Tschechisch
-  T_rkisch          @map("Türkisch")
+  T_rkisch                 @map("Türkisch")
   Ukrainisch
   Ungarisch
   Urdu
   Vietnamesisch
+  Yoruba
 }
 
 enum student_module_enum {

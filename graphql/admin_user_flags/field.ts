@@ -7,11 +7,13 @@ import { UserType } from '../types/user';
 import { getUser, getUsers, UserID } from '../../common/user';
 import { GraphQLJSONObject } from 'graphql-scalars';
 import { Prisma } from '@prisma/client';
+import { AdminUserFlagType } from '../../common/user/admin_user_flag';
+import '../types/enums';
 
 @InputType()
 export class AdminUserFlagFilters {
-    @Field((type) => [String], { nullable: true })
-    flags?: string[];
+    @Field((type) => [AdminUserFlagType], { nullable: true })
+    flags?: AdminUserFlagType[];
 
     @Field((type) => GraphQLJSONObject, { nullable: true })
     metadataFilters?: Record<string, any>;

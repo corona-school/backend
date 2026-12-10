@@ -311,7 +311,7 @@ export async function getUsers(userIds: User['userID'][]): Promise<User[]> {
                 lastLogin: true,
             },
         })
-    ).map((p) => ({ ...p, isStudent: true, userID: `student/${p.id}` as UserID }));
+    ).map((p) => ({ ...p, isStudent: true, studentId: p.id, userID: `student/${p.id}` as UserID }));
 
     const pupils = (
         await prisma.pupil.findMany({
@@ -330,7 +330,7 @@ export async function getUsers(userIds: User['userID'][]): Promise<User[]> {
                 lastLogin: true,
             },
         })
-    ).map((p) => ({ ...p, isPupil: true, userID: `pupil/${p.id}` as UserID }));
+    ).map((p) => ({ ...p, isPupil: true, pupilId: p.id, userID: `pupil/${p.id}` as UserID }));
     return [...students, ...pupils];
 }
 

@@ -1,3 +1,4 @@
+import { validateName } from '../../graphql/validators';
 import { isEmailAvailable } from '../user/email';
 import { prisma } from '../prisma';
 import { v4 as uuidv4 } from 'uuid';
@@ -62,8 +63,8 @@ export async function registerStudent(data: RegisterStudentData, noEmail = false
     const student = await prismaInstance.student.create({
         data: {
             email: data.email.toLowerCase(),
-            firstname: data.firstname,
-            lastname: data.lastname,
+            firstname: validateName(data.firstname),
+            lastname: validateName(data.lastname, { allowEmpty: true }),
             newsletter: data.newsletter,
             registrationSource: data.registrationSource as any,
             aboutMe: data.aboutMe,
