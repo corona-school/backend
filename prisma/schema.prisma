@@ -699,6 +699,8 @@ model screener {
   is_student_screener          Boolean                @default(false)
   is_pupil_screener            Boolean                @default(false)
   is_course_screener           Boolean                @default(false)
+  // Screeners with this flag get the ADMIN role in addition to their screener roles
+  is_admin                     Boolean                @default(false)
 }
 
 // A Screening for Students that want to tutor pupils

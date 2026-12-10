@@ -92,3 +92,18 @@ export async function deleteSessionsByDevice(deviceId: string, user: User | unde
         logger.info(`Deleted Session(${sessionToken}) as it was created by DeviceId(${deviceId})`);
     }
 }
+
+// Used when the roles of a user change (e.g. admin rights revoked), as roles are persisted in the session
+export async function deleteSessionsForUser(user: User) {
+    const sessionsToDelete = [];
+    for await (const [sessionToken, sessionUser] of userSessions.iterator() as AsyncIterable<[string, GraphQLUser]>) {
+        if (sessionUser.userID === user.userID) {
+            sessionsToDelete.push(sessionToken);
+        }
+    }
+
+    for (const sessionToken of sessionsToDelete) {
+        await userSessions.delete(sessionToken);
+    }
+    logger.info(`Deleted ${sessionsToDelete.length} Sessions of User(${user.userID})`);
+}

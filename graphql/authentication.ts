@@ -96,15 +96,17 @@ export async function getSessionPupil(context: GraphQLContext, pupilIdOverride?:
 }
 
 export async function getSessionScreener(context: GraphQLContext): Promise<Screener | never> {
+    const { screenerId } = getSessionUser(context);
+    // Screeners with admin rights act as themselves, only the Retool admin falls back to the default screener...
+    if (screenerId) {
+        return await getScreener(screenerId);
+    }
+
     if (context.user.roles.includes(Role.ADMIN)) {
         return await defaultScreener;
     }
 
-    const { screenerId } = getSessionUser(context);
-    if (!screenerId) {
-        throw new ForbiddenError('Expected user to be screener');
-    }
-    return await getScreener(screenerId);
+    throw new ForbiddenError('Expected user to be screener');
 }
 
 function ensureSession(context: GraphQLContext) {
