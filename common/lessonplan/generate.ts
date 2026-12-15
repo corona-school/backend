@@ -251,7 +251,7 @@ export async function generateLessonPlan({
     async function readFileContent(uuid: string): Promise<{ name: string; content: string; type: string } | null> {
         try {
             const file: File = getFile(uuid);
-            const blob = new Blob([new Uint8Array(file.buffer)], { type: file.mimetype });
+            const blob = new Blob([file.buffer], { type: file.mimetype });
 
             if (file.mimetype.startsWith('image/')) {
                 // Handle image files
