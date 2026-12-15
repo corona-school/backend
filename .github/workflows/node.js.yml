@@ -10,7 +10,7 @@ jobs:
 
         strategy:
             matrix:
-                node-version: [18.x]
+                node-version: [24.x]
 
         services:
             postgres-integration:
@@ -82,7 +82,7 @@ jobs:
             - uses: actions/checkout@v4
             - uses: actions/setup-node@v4
               with:
-                  node-version: '18.x'
+                  node-version: '24.x'
 
             - name: Cache dependencies
               id: cache
