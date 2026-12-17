@@ -3,9 +3,8 @@ import { Screener } from '../generated';
 import { Arg, Authorized, Ctx, Field, InputType, Mutation, Resolver } from 'type-graphql';
 import { prisma } from '../../common/prisma';
 import { createToken } from '../../common/secret';
-import { ADMIN_USERID, getUser, userForScreener } from '../../common/user';
+import { getUser, userForScreener } from '../../common/user';
 import { updateSessionRolesOfUser } from '../../common/user/session';
-import { ForbiddenError } from 'apollo-server-express';
 import { getLogger } from '../../common/logger/logger';
 import { getScreener } from '../util';
 import { ValidateEmail } from '../validators';
@@ -99,21 +98,16 @@ export class MutateScreenerResolver {
     }
 
     @Mutation((returns) => Boolean)
-    @Authorized(Role.ADMIN)
-    async screenerSetAdmin(@Ctx() context: GraphQLContext, @Arg('screenerId') screenerId: number, @Arg('isAdmin') isAdmin: boolean) {
-        // Only the Retool admin can grant admin rights, so that screener admins cannot escalate privileges of others
-        if (context.user.userID !== ADMIN_USERID) {
-            throw new ForbiddenError('Only the technical admin can grant or revoke admin rights');
-        }
-
+    @Authorized(Role.ADMIN) // Only the Retool admin can grant admin rights, so that screener admins cannot escalate privileges of others
+    async screenerSetAdminScreener(@Arg('screenerId') screenerId: number, @Arg('isAdminScreener') isAdminScreener: boolean) {
         const screener = await getScreener(screenerId);
         await prisma.screener.update({
             where: { id: screener.id },
-            data: { is_admin: isAdmin },
+            data: { is_admin_screener: isAdminScreener },
         });
         // Roles are persisted in the session, so recalculate them for the change to take effect immediately
         await updateSessionRolesOfUser(userForScreener(screener).userID);
-        log.info(`Screener(${screener.id}) was ${isAdmin ? 'granted' : 'revoked'} admin rights`);
+        log.info(`Screener(${screener.id}) was ${isAdminScreener ? 'granted' : 'revoked'} the ADMIN_SCREENER role`);
 
         return true;
     }

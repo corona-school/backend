@@ -546,7 +546,7 @@ export const authorizationModelEnhanceMap: ModelsEnhanceMap = {
             is_course_screener: onlyAdminOrScreener,
             is_pupil_screener: onlyAdminOrScreener,
             is_student_screener: onlyAdminOrScreener,
-            is_admin: onlyAdminOrScreener,
+            is_admin_screener: onlyAdminOrScreener,
             active: onlyAdminOrScreener,
             createdAt: onlyAdminOrScreener,
             firstname: onlyAdminOrScreener,
