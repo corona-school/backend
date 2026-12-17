@@ -646,7 +646,7 @@ const createCourse = async (data: CreateCourseArgs) => {
 
 const createScreener = async (
     n: number,
-    data: { firstname: string; lastname: string; course?: boolean; pupil?: boolean; student?: boolean; trusted?: boolean }
+    data: { firstname: string; lastname: string; course?: boolean; pupil?: boolean; student?: boolean; trusted?: boolean; adminScreener?: boolean }
 ) => {
     const screener = await prisma.screener.create({
         data: {
@@ -660,6 +660,7 @@ const createScreener = async (
             is_pupil_screener: data.pupil ?? false,
             is_student_screener: data.student ?? false,
             is_trusted: data.trusted ?? false,
+            is_admin_screener: data.adminScreener ?? false,
         },
     });
     await _createFixedToken(userForScreener(screener), `authtokenSC${n}`);
@@ -792,10 +793,19 @@ void (async function setupDevDB() {
 
     /* ---------------------------------------------------- Screeners --------------------------------------------------- */
 
-    const screener1 = await createScreener(1, { firstname: 'Alina', lastname: 'Screenerfrau', course: true, pupil: true, student: true, trusted: true });
-    await createScreener(2, { firstname: 'Lina', lastname: 'Screenerfrau', course: true });
+    const screener1 = await createScreener(1, {
+        firstname: 'Alina',
+        lastname: 'Screenerfrau',
+        course: true,
+        pupil: true,
+        student: true,
+        trusted: true,
+        adminScreener: true,
+    });
+    await createScreener(2, { firstname: 'Lina', lastname: 'Screenerfrau', course: true, pupil: true, student: true, trusted: true });
     const pupilScreener = await createScreener(3, { firstname: 'Leto', lastname: 'Atreides', pupil: true });
     const studentScreener = await createScreener(4, { firstname: 'Paul', lastname: 'Atreides', student: true });
+    await createScreener(5, { firstname: 'Jessica', lastname: 'Atreides', course: true });
 
     /* ----------------------------------------------------- Pupils ----------------------------------------------------- */
 
