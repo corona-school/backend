@@ -4,7 +4,7 @@ import { Arg, Authorized, Ctx, Field, InputType, Mutation, Resolver } from 'type
 import { prisma } from '../../common/prisma';
 import { createToken } from '../../common/secret';
 import { ADMIN_USERID, getUser, userForScreener } from '../../common/user';
-import { deleteSessionsForUser } from '../../common/user/session';
+import { updateSessionRolesOfUser } from '../../common/user/session';
 import { ForbiddenError } from 'apollo-server-express';
 import { getLogger } from '../../common/logger/logger';
 import { getScreener } from '../util';
@@ -111,8 +111,8 @@ export class MutateScreenerResolver {
             where: { id: screener.id },
             data: { is_admin: isAdmin },
         });
-        // Roles are persisted in the session, so the screener needs to log in again for the change to take effect
-        await deleteSessionsForUser(userForScreener(screener));
+        // Roles are persisted in the session, so recalculate them for the change to take effect immediately
+        await updateSessionRolesOfUser(userForScreener(screener).userID);
         log.info(`Screener(${screener.id}) was ${isAdmin ? 'granted' : 'revoked'} admin rights`);
 
         return true;
