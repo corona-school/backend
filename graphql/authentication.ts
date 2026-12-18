@@ -20,10 +20,17 @@ import { authenticateWithIDP } from '../common/idp';
 import { createIDPLogin, getUserIdFromIDPLogin, userHasIDPLogin } from '../common/secret/idp';
 import { isEmailAvailable } from '../common/user/email';
 import { PrerequisiteError } from '../common/util/error';
+import { createKeyedRateLimit, RateLimit } from './rate-limit';
 
 export { GraphQLUser, toPublicToken, UNAUTHENTICATED_USER, getUserForSession } from '../common/user/session';
 
 const logger = getLogger('GraphQL Authentication');
+
+// Small protection mechanism against password guessing... Only failed attempts count and a successful login resets the counter. Per email
+const failedPasswordLogins = createKeyedRateLimit('Failed Password Logins', 10 /* failed attempts per */, 10 * 60 * 1000 /* 10 minutes */);
+// Shared by all password login mutations.
+const passwordLoginsPerIP = RateLimit('Password Login', 100 /* requests per */, 60 * 60 * 1000 /* 1 hour */);
+const PasswordLoginRateLimit = () => passwordLoginsPerIP;
 
 export async function updateSessionUser(context: GraphQLContext, user: User, deviceId: string | null) {
     // Only update the session user if the user updated was the user associated to the session (and e.g. not a screener or admin)
@@ -151,8 +158,10 @@ export class AuthenticationResolver {
     @Authorized(Role.UNAUTHENTICATED)
     @Mutation((returns) => Boolean)
     @Deprecated('Use loginPassword instead')
+    @PasswordLoginRateLimit()
     async loginPasswordLegacy(@Ctx() context: GraphQLContext, @Arg('email') email: string, @Arg('password') password: string) {
         email = validateEmail(email);
+        failedPasswordLogins.enforce(email);
 
         ensureSession(context);
 
@@ -166,10 +175,12 @@ export class AuthenticationResolver {
         const passwordValid = screener && (await verifyPassword(password, screener.password));
 
         if (!screener || !passwordValid) {
+            failedPasswordLogins.count(email);
             logger.warn(`Invalid email (${email}) or password`);
             throw new AuthenticationError('Invalid email or password');
         }
 
+        failedPasswordLogins.reset(email);
         await loginAsUser(userForScreener(screener), context, undefined);
 
         return true;
@@ -185,6 +196,7 @@ export class AuthenticationResolver {
 
     @Authorized(Role.UNAUTHENTICATED, Role.SSO_REGISTERING_USER)
     @Mutation((returns) => Boolean)
+    @PasswordLoginRateLimit()
     async loginPassword(
         @Ctx() context: GraphQLContext,
         @Arg('email') email: string,
@@ -193,6 +205,7 @@ export class AuthenticationResolver {
     ) {
         const sessionUser = context.user;
         email = validateEmail(email);
+        failedPasswordLogins.enforce(email);
 
         ensureSession(context);
 
@@ -205,6 +218,7 @@ export class AuthenticationResolver {
 
         try {
             const user = await loginPassword(email, password);
+            failedPasswordLogins.reset(email);
             await loginAsUser(user, context, deviceId);
 
             if (user.studentId) {
@@ -224,6 +238,7 @@ export class AuthenticationResolver {
 
             return true;
         } catch (error) {
+            failedPasswordLogins.count(email);
             throw new AuthenticationError('Invalid E-Mail or Password');
         }
     }

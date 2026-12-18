@@ -1,7 +1,7 @@
 import { getLogger } from '../common/logger/logger';
 import { createMethodDecorator } from 'type-graphql';
-import { Role } from './authorizations';
-import { GraphQLContext } from './context';
+import { Role } from '../common/user/roles';
+import type { GraphQLContext } from './context';
 import { ForbiddenError } from 'apollo-server-express';
 
 const log = getLogger('GraphQL Rate Limiting');
@@ -41,6 +41,31 @@ export function RateLimit(name: string, max: number, interval: number /* in ms *
         log.debug(`${context.ip} requested ${name} for the ${count}th time`);
         return next();
     });
+}
+
+export function createKeyedRateLimit(name: string, max: number, interval: number /* in ms */) {
+    const countPerKey = new Map<string, number>();
+    rateLimiters[name] = countPerKey;
+
+    setInterval(() => {
+        countPerKey.clear();
+        log.info(`Cleared Rate Limit ${name} counters`);
+    }, interval);
+
+    return {
+        enforce(key: string) {
+            if ((countPerKey.get(key) ?? 0) >= max) {
+                log.warn(`Blocked ${name} for a key as maximum of ${max} was reached`);
+                throw new ForbiddenError(`RateLimit Enforcement`);
+            }
+        },
+        count(key: string) {
+            countPerKey.set(key, (countPerKey.get(key) ?? 0) + 1);
+        },
+        reset(key: string) {
+            countPerKey.delete(key);
+        },
+    };
 }
 
 export function rateLimitSummary() {
