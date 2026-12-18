@@ -13,6 +13,8 @@ export enum Role {
     PUPIL_SCREENER = 'PUPIL_SCREENER',
     /* A screener that can screen students */
     STUDENT_SCREENER = 'STUDENT_SCREENER',
+    /* A screener that can perform selected admin operations, without the full access of ADMIN */
+    ADMIN_SCREENER = 'ADMIN_SCREENER',
 
     /* Access via User Interface, not yet E-Mail verified */
     PUPIL = 'PUPIL',

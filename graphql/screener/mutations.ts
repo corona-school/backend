@@ -4,6 +4,7 @@ import { Arg, Authorized, Ctx, Field, InputType, Mutation, Resolver } from 'type
 import { prisma } from '../../common/prisma';
 import { createToken } from '../../common/secret';
 import { getUser, userForScreener } from '../../common/user';
+import { updateSessionRolesOfUser } from '../../common/user/session';
 import { getLogger } from '../../common/logger/logger';
 import { getScreener } from '../util';
 import { ValidateEmail } from '../validators';
@@ -92,6 +93,21 @@ export class MutateScreenerResolver {
             },
         });
         log.info(`Screener(${screener.id}) was ${trusted ? `trusted` : `untrusted`} by an admin`);
+
+        return true;
+    }
+
+    @Mutation((returns) => Boolean)
+    @Authorized(Role.ADMIN) // Only the Retool admin can grant admin rights, so that screener admins cannot escalate privileges of others
+    async screenerSetAdminScreener(@Arg('screenerId') screenerId: number, @Arg('isAdminScreener') isAdminScreener: boolean) {
+        const screener = await getScreener(screenerId);
+        await prisma.screener.update({
+            where: { id: screener.id },
+            data: { is_admin_screener: isAdminScreener },
+        });
+        // Roles are persisted in the session, so recalculate them for the change to take effect immediately
+        await updateSessionRolesOfUser(userForScreener(screener).userID);
+        log.info(`Screener(${screener.id}) was ${isAdminScreener ? 'granted' : 'revoked'} the ADMIN_SCREENER role`);
 
         return true;
     }

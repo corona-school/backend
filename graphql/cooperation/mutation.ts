@@ -21,7 +21,7 @@ class CooperationInput {
 @Resolver((of) => Cooperation)
 export class MutateCooperationResolver {
     @Mutation((returns) => Boolean)
-    @Authorized(Role.ADMIN)
+    @Authorized(Role.ADMIN, Role.ADMIN_SCREENER)
     async cooperationCreate(@Arg('data') data: CooperationInput) {
         await prisma.cooperation.create({
             data,
@@ -31,7 +31,7 @@ export class MutateCooperationResolver {
     }
 
     @Mutation((returns) => Boolean)
-    @Authorized(Role.ADMIN)
+    @Authorized(Role.ADMIN, Role.ADMIN_SCREENER)
     async cooperationUpdate(@Arg('id', (type) => Int) id: number, @Arg('data') data: CooperationInput) {
         await prisma.cooperation.update({
             where: { id },

@@ -130,4 +130,8 @@ export function evaluateScreenerRoles(screener: Screener, roles: Role[]) {
         roles.push(Role.STUDENT_SCREENER);
         logger.info(`Screener(${screener.id}) has STUDENT_SCREENER role`);
     }
+    if (screener.is_admin_screener) {
+        roles.push(Role.ADMIN_SCREENER);
+        logger.info(`Screener(${screener.id}) has ADMIN_SCREENER role`);
+    }
 }
