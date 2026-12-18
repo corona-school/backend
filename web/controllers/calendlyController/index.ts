@@ -29,7 +29,8 @@ calendlyRouter.post('/event', async (req: WithRawBody<Request>, res) => {
         }
         const data = t + '.' + req.rawBody;
         const expectedSignature = crypto.createHmac('sha256', webhookSigningKey).update(data, 'utf8').digest('hex');
-        if (expectedSignature !== signature) {
+        const digest = (value: string) => crypto.createHash('sha256').update(value).digest();
+        if (!crypto.timingSafeEqual(digest(expectedSignature), digest(signature))) {
             logger.error('Invalid Signature');
             res.status(401).send({ error: 'Unauthorized' });
             return;
