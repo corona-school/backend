@@ -5,6 +5,7 @@ import { talkJsIdToUserId } from '../../../common/chat/helper';
 import { getUser } from '../../../common/user';
 import * as Notification from '../../../common/notification';
 import { ChatType, InvalidSignatureError, getChatType, getNotificationContext, verifyChatUser, getMessageFlag } from './util';
+import { isSameSignature } from '../../../common/util/signature';
 import { createHmac } from 'crypto';
 import { prisma } from '../../../common/prisma';
 import { sendToSlack, SLACK_CHANNEL } from '../../../common/slack';
@@ -27,7 +28,7 @@ async function handleChatEvent(req: WithRawBody<Request>, res: Response) {
         const hash = createHmac('sha256', secretKey).update(payload);
         const validSignature = hash.digest('hex').toUpperCase();
 
-        if (receivedSignature !== validSignature) {
+        if (!isSameSignature(receivedSignature, validSignature)) {
             throw new InvalidSignatureError('Invalid Signature');
         }
         const notificationBody: NotificationTriggered | MessageSentEvent = req.body;

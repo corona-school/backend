@@ -1,5 +1,6 @@
 import { Request, Router } from 'express';
 import { getLogger } from '../../../common/logger/logger';
+import { isSameSignature } from '../../../common/util/signature';
 import crypto from 'crypto';
 import { WithRawBody } from '../chatNotificationController/types';
 import { onEvent } from '../../../common/zoom/webhook';
@@ -23,7 +24,7 @@ zoomRouter.post('/event', async (req: WithRawBody<Request>, res) => {
         const signature = `v0=${hashForVerify}`;
 
         // Webhook request did not come from Zoom
-        if (req.headers['x-zm-signature'] !== signature) {
+        if (!isSameSignature(req.headers['x-zm-signature'], signature)) {
             logger.warn('Invalid signature for Zoom webhook event');
             return res.status(401).send({ error: 'Unauthorized' });
         }
