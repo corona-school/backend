@@ -1,6 +1,7 @@
 import { Request, Router } from 'express';
 import { getLogger } from '../../../common/logger/logger';
 import { CalendlyEvent, onEvent } from '../../../common/calendly';
+import { isSameSignature } from '../../../common/util/signature';
 import crypto from 'crypto';
 import { WithRawBody } from '../chatNotificationController/types';
 
@@ -29,8 +30,7 @@ calendlyRouter.post('/event', async (req: WithRawBody<Request>, res) => {
         }
         const data = t + '.' + req.rawBody;
         const expectedSignature = crypto.createHmac('sha256', webhookSigningKey).update(data, 'utf8').digest('hex');
-        const digest = (value: string) => crypto.createHash('sha256').update(value).digest();
-        if (!crypto.timingSafeEqual(digest(expectedSignature), digest(signature))) {
+        if (!isSameSignature(signature, expectedSignature)) {
             logger.error('Invalid Signature');
             res.status(401).send({ error: 'Unauthorized' });
             return;
